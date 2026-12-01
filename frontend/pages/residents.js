@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/router";
 import { getAuthToken } from "@/lib/auth";
+import ResidentAssistanceSection from "@/components/Residents/ResidentAssistanceSection";
 import {
   Search,
   MapPin,
@@ -631,6 +632,11 @@ export default function Residents() {
   const [selectedResident, setSelectedResident] = useState(null);
   const [residentEcLink, setResidentEcLink] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [profileTab, setProfileTab] = useState("profile");
+
+  useEffect(() => {
+    setProfileTab("profile");
+  }, [selectedResident?.id]);
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [formData, setFormData] = useState({ ...EMPTY_RESIDENT_FORM });
   const [censusImportSnapshot, setCensusImportSnapshot] = useState([]);
@@ -1463,9 +1469,10 @@ export default function Residents() {
                   </div>
                 </div>
 
-                <h3 className="text-[11px] font-bold text-gray-900 uppercase tracking-tight truncate leading-snug mb-0.5">
-                  {resident.last_name}, {resident.first_name}{" "}
-                  {resident.middle_name ? resident.middle_name.charAt(0) + "." : ""}
+                <h3 className="text-[11px] font-bold text-gray-900 uppercase tracking-tight leading-snug mb-0.5">
+                  {resident.last_name}, {resident.first_name}
+                  {resident.middle_name ? ` ${resident.middle_name}` : ""}
+                  {resident.suffix ? ` ${resident.suffix}` : ""}
                 </h3>
                 <p className="text-[10px] text-gray-500 mb-1.5 truncate">
                   {resident.gender || "—"} • {resident.age ?? "—"} y/o • {resident.civil_status || "S"}
@@ -1651,6 +1658,36 @@ export default function Residents() {
                 </div>
             </div>
 
+            <div className="flex items-center gap-1 border-b border-gray-200">
+              <button
+                type="button"
+                onClick={() => setProfileTab("profile")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border-b-2 transition-colors ${
+                  profileTab === "profile"
+                    ? "border-[#03254c] text-[#03254c]"
+                    : "border-transparent text-gray-500 hover:text-gray-800"
+                }`}
+              >
+                <User className="w-3.5 h-3.5" />
+                <span>Profile &amp; Census</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfileTab("assistance")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border-b-2 transition-colors ${
+                  profileTab === "assistance"
+                    ? "border-emerald-600 text-emerald-700"
+                    : "border-transparent text-gray-500 hover:text-gray-800"
+                }`}
+              >
+                <Heart className="w-3.5 h-3.5" />
+                <span>Barangay Assistance</span>
+              </button>
+            </div>
+
+            {profileTab === "profile" ? (
+              <>
+
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 items-stretch">
               <ProfileSection compact icon={MapPin} title="Location" className="lg:col-span-7">
                 <DetailGrid
@@ -1722,6 +1759,13 @@ export default function Residents() {
                 ))}
               </div>
             </ProfileSection>
+              </>
+            ) : (
+              <ResidentAssistanceSection
+                resident={selectedResident}
+                currentUser={currentUser}
+              />
+            )}
           </div>
           );
         })()}

@@ -40,6 +40,10 @@ export default function BusinessPermitModal({ isOpen, onClose, isDemo = false, t
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
   const [lang, setLang] = useState(null);
   const [contactMasked, setContactMasked] = useState(false);
+  const [activeBusinesses, setActiveBusinesses] = useState([]);
+  const [loadingBusinesses, setLoadingBusinesses] = useState(false);
+  const [businessSearchQuery, setBusinessSearchQuery] = useState('');
+  const [selectedRenewalBusiness, setSelectedRenewalBusiness] = useState(null);
   const t = getStrings(lang || "tl");
 
   const [formData, setFormData] = useState({
@@ -72,14 +76,41 @@ export default function BusinessPermitModal({ isOpen, onClose, isDemo = false, t
         ownerAddress: '', dateOfBirth: '', placeOfBirth: '',
         contactNumber: '', email: '',
         businessName: '', natureOfBusiness: '', businessAddress: '',
+        renewalBusinessId: null,
         clearanceType: 'NEW', applicationDate: new Date().toISOString().split('T')[0],
         purpose: 'BUSINESS PERMIT / CLEARANCE',
         pickupMethod: 'pickup',
       });
       setPickupError('');
       setContactMasked(false);
+      setBusinessSearchQuery('');
+      setSelectedRenewalBusiness(null);
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || formData.clearanceType !== 'RENEWAL') return;
+    let cancelled = false;
+    const loadActiveBusinesses = async () => {
+      setLoadingBusinesses(true);
+      try {
+        const tenantId = tenantConfig?.tenant_id || (isDemo ? 'demo' : 'ibaoeste');
+        const res = await fetch(`/api/portal/businesses?tenant=${encodeURIComponent(tenantId)}`, {
+          headers: { 'x-tenant-id': tenantId },
+        });
+        const data = await res.json();
+        if (!cancelled && res.ok && data.success) {
+          setActiveBusinesses(data.data || []);
+        }
+      } catch (err) {
+        console.error('Failed to load active businesses:', err);
+      } finally {
+        if (!cancelled) setLoadingBusinesses(false);
+      }
+    };
+    loadActiveBusinesses();
+    return () => { cancelled = true; };
+  }, [isOpen, formData.clearanceType, tenantConfig?.tenant_id, isDemo]);
 
   const handleWizardBack = (e) => {
     e?.preventDefault?.();
@@ -152,9 +183,18 @@ export default function BusinessPermitModal({ isOpen, onClose, isDemo = false, t
         setReferenceNumber(result.referenceNumber);
         setShowConfirmation(false);
         setShowSuccess(true);
-      } else if (result.code === 'DUPLICATE_REQUEST' || result.code === 'RATE_LIMITED' || result.code === 'COOLDOWN_ACTIVE') {
+      } else if (result.code === 'DUPLICATE_REQUEST' || result.code === 'RATE_LIMITED' || result.code === 'COOLDOWN_ACTIVE' || result.code === 'UNPAID_FINES') {
         setShowConfirmation(false);
-        setNotification({ type: 'error', title: result.code === 'DUPLICATE_REQUEST' ? 'Existing Request Found' : 'Request Blocked', message: result.message });
+        setNotification({
+          type: 'error',
+          title:
+            result.code === 'DUPLICATE_REQUEST'
+              ? 'Existing Request Found'
+              : result.code === 'UNPAID_FINES'
+                ? 'Unpaid Fines Settlement Required'
+                : 'Request Blocked',
+          message: result.message,
+        });
       } else {
         throw new Error(result.message || 'Submission failed');
       }
@@ -542,6 +582,181 @@ export default function BusinessPermitModal({ isOpen, onClose, isDemo = false, t
                     <p className="text-sm text-gray-500">{t.businessHelp}</p>
                   </div>
 
+                  {/* Permit Type * (Moved to Step 2 for Business Permit) */}
+                  <div>
+                    <span className="block text-sm font-semibold text-gray-800 mb-2">
+                      {t.permitLabel} <span className="text-red-600">*</span>
+                    </span>
+                    <div className="grid grid-cols-2 gap-3">
+                      {[
+                        { value: 'NEW', label: t.permitNew, sub: t.permitNewSub },
+                        { value: 'RENEWAL', label: t.permitRenewal, sub: t.permitRenewalSub },
+                      ].map(({ value, label, sub }) => {
+                        const selected = formData.clearanceType === value;
+                        return (
+                          <button
+                            key={value}
+                            type="button"
+                            onClick={() => {
+                              setErrors({});
+                              if (value === 'NEW') {
+                                setSelectedRenewalBusiness(null);
+                                setBusinessSearchQuery('');
+                                setFormData(prev => ({
+                                  ...prev,
+                                  clearanceType: 'NEW',
+                                  renewalBusinessId: null,
+                                }));
+                              } else {
+                                setFormData(prev => ({ ...prev, clearanceType: 'RENEWAL' }));
+                              }
+                            }}
+                            className={`p-3.5 rounded-xl border-2 text-left transition-colors ${selected ? 'bg-white' : 'bg-white border-gray-200 hover:border-gray-300'}`}
+                            style={selected ? { borderColor: accentColor, backgroundColor: `${accentColor}0D` } : undefined}
+                          >
+                            <span className="block text-sm font-bold" style={selected ? { color: accentColor } : undefined}>
+                              {label}
+                            </span>
+                            <span className="block text-xs text-gray-500 mt-0.5">{sub}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* If Renewal: Select from Active Businesses */}
+                  {formData.clearanceType === 'RENEWAL' && (
+                    <div className="space-y-3 p-4 rounded-xl border border-gray-200 bg-gray-50/70">
+                      <div>
+                        <label htmlFor="bp-renewal-search" className="block text-sm font-semibold text-gray-800 mb-1.5">
+                          {lang === 'tl' ? 'Piliin ang Aktibong Negosyo' : 'Select Active Business'} <span className="text-red-600">*</span>
+                        </label>
+                        <div className="relative">
+                          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
+                          <input
+                            id="bp-renewal-search"
+                            type="text"
+                            value={businessSearchQuery}
+                            onChange={(e) => setBusinessSearchQuery(e.target.value)}
+                            placeholder={lang === 'tl' ? 'Hanapin ang pangalan ng negosyo...' : 'Search business name...'}
+                            className="w-full pl-10 pr-4 py-2.5 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 outline-none focus:ring-2 focus:ring-emerald-100"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="max-h-44 overflow-y-auto space-y-1.5 pr-0.5">
+                        {loadingBusinesses ? (
+                          <p className="text-xs text-gray-500 py-3 text-center">
+                            {lang === 'tl' ? 'Nilo-load ang mga aktibong negosyo…' : 'Loading active businesses…'}
+                          </p>
+                        ) : (() => {
+                          const q = businessSearchQuery.trim().toLowerCase();
+                          if (!q) {
+                            return selectedRenewalBusiness ? (
+                              <div className="px-3 py-2.5 rounded-lg border border-emerald-500 bg-emerald-50 flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-gray-900 uppercase truncate">
+                                  {selectedRenewalBusiness.business_name}
+                                </span>
+                                <span className="shrink-0 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">
+                                  {lang === 'tl' ? 'Napili' : 'Selected'}
+                                </span>
+                              </div>
+                            ) : (
+                              <p className="text-xs text-gray-500 py-2 text-center">
+                                {lang === 'tl'
+                                  ? 'I-type ang pangalan ng iyong negosyo sa search bar upang mahanap.'
+                                  : 'Type your business name in the search bar above to find it.'}
+                              </p>
+                            );
+                          }
+                          const filtered = activeBusinesses.filter(b =>
+                            String(b.business_name || '').toLowerCase().includes(q)
+                          );
+                          if (filtered.length === 0) {
+                            return (
+                              <p className="text-xs text-gray-500 py-3 text-center">
+                                {lang === 'tl'
+                                  ? 'Walang nahanap na aktibong negosyo.'
+                                  : 'No matching active businesses found.'}
+                              </p>
+                            );
+                          }
+                          return filtered.map((biz) => {
+                            const isPicked = selectedRenewalBusiness?.id === biz.id;
+                            return (
+                              <button
+                                key={biz.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedRenewalBusiness(biz);
+                                  setErrors({});
+                                  setFormData(prev => ({
+                                    ...prev,
+                                    renewalBusinessId: biz.id,
+                                    businessName: biz.business_name || prev.businessName,
+                                    natureOfBusiness: biz.business_type || prev.natureOfBusiness,
+                                    businessAddress: biz.business_address || prev.businessAddress,
+                                  }));
+                                }}
+                                className={`w-full text-left px-3 py-2.5 rounded-lg border transition-colors flex items-center justify-between gap-2 ${
+                                  isPicked
+                                    ? 'bg-emerald-50 border-emerald-500'
+                                    : 'bg-white border-gray-200 hover:border-gray-300'
+                                }`}
+                              >
+                                <span className="text-xs font-bold text-gray-900 uppercase truncate">
+                                  {biz.business_name}
+                                </span>
+                                {isPicked && (
+                                  <span className="shrink-0 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">
+                                    {lang === 'tl' ? 'Napili' : 'Selected'}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          });
+                        })()}
+                      </div>
+
+                      {errors.renewalBusiness && (
+                        <p className="text-xs text-red-600">
+                          {lang === 'tl'
+                            ? 'Mangyaring pumili ng aktibong negosyo para sa renewal.'
+                            : 'Please select an active business to renew.'}
+                        </p>
+                      )}
+
+                      {/* Polite & Professional Notice */}
+                      {selectedRenewalBusiness?.has_unpaid_fines && (
+                        <div className="p-4 rounded-xl border border-amber-300 bg-amber-50 flex items-start gap-3">
+                          <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                          <div className="text-xs text-amber-950 space-y-1 leading-relaxed">
+                            <p className="font-bold text-sm text-amber-900">
+                              {lang === 'tl'
+                                ? 'Magalang na Paalala'
+                                : 'Friendly Reminder'}
+                            </p>
+                            <p>
+                              {lang === 'tl' ? (
+                                <>
+                                  Maraming salamat po sa inyong pag-renew ng Business Permit para sa{' '}
+                                  <strong>{selectedRenewalBusiness.business_name}</strong>. Magalang po naming hinihiling na bumisita muna sa{' '}
+                                  <strong>Barangay Hall</strong> upang maayos ang kinakailangang beripikasyon bago maipagpatuloy ang renewal ng inyong permit. Maraming salamat po sa inyong pag-unawa at kooperasyon.
+                                </>
+                              ) : (
+                                <>
+                                  Thank you for renewing your Business Permit for{' '}
+                                  <strong>{selectedRenewalBusiness.business_name}</strong>. We kindly ask that you visit the{' '}
+                                  <strong>Barangay Hall</strong> first to complete a quick verification before proceeding with your permit renewal. We sincerely appreciate your understanding and cooperation.
+                                </>
+                              )}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <div>
                     <label htmlFor="bp-name" className="block text-sm font-semibold text-gray-800 mb-1.5">
                       {t.businessNameLabel} <span className="text-red-600">*</span>
@@ -549,8 +764,9 @@ export default function BusinessPermitModal({ isOpen, onClose, isDemo = false, t
                     <div className="relative">
                       <Store className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
                       <input id="bp-name" type="text" name="businessName" value={formData.businessName} onChange={handleInputChange}
+                        readOnly={formData.clearanceType === 'RENEWAL'}
                         placeholder={t.businessNamePlaceholder}
-                        className={`w-full pl-10 pr-4 py-3 bg-white border rounded-lg text-[15px] text-gray-900 outline-none transition-colors focus:ring-2 ${errors.businessName ? 'border-red-400 focus:ring-red-100' : 'border-gray-300 focus:ring-gray-200'}`} />
+                        className={`w-full pl-10 pr-4 py-3 border rounded-lg text-[15px] text-gray-900 outline-none transition-colors focus:ring-2 ${formData.clearanceType === 'RENEWAL' ? 'bg-gray-50' : 'bg-white'} ${errors.businessName ? 'border-red-400 focus:ring-red-100' : 'border-gray-300 focus:ring-gray-200'}`} />
                     </div>
                     {errors.businessName && (
                       <p className="text-xs text-red-600 mt-1.5">{t.errBusinessName}</p>
@@ -589,7 +805,7 @@ export default function BusinessPermitModal({ isOpen, onClose, isDemo = false, t
                 </div>
               )}
 
-              {/* Step 3: Permit Type */}
+              {/* Step 3: Application Date & Verification */}
               {currentStep === 3 && (
                 <div className="space-y-5 animate-in fade-in duration-300">
                   <div>
@@ -597,28 +813,14 @@ export default function BusinessPermitModal({ isOpen, onClose, isDemo = false, t
                     <p className="text-sm text-gray-500">{t.permitHelp}</p>
                   </div>
 
-                  <div>
-                    <span className="block text-sm font-semibold text-gray-800 mb-2">
-                      {t.permitLabel} <span className="text-red-600">*</span>
-                    </span>
-                    <div className="grid grid-cols-2 gap-3">
-                      {[
-                        { value: 'NEW', label: t.permitNew, sub: t.permitNewSub },
-                        { value: 'RENEWAL', label: t.permitRenewal, sub: t.permitRenewalSub },
-                      ].map(({ value, label, sub }) => {
-                        const selected = formData.clearanceType === value;
-                        return (
-                          <button key={value} type="button"
-                            onClick={() => setFormData(prev => ({ ...prev, clearanceType: value }))}
-                            className={`p-4 rounded-xl border-2 text-left transition-colors ${selected ? 'bg-white' : 'bg-white border-gray-200 hover:border-gray-300'}`}
-                            style={selected ? { borderColor: accentColor, backgroundColor: `${accentColor}0D` } : undefined}>
-                            <span className="block text-sm font-bold" style={selected ? { color: accentColor } : undefined}>
-                              {label}
-                            </span>
-                            <span className="block text-xs text-gray-500 mt-0.5">{sub}</span>
-                          </button>
-                        );
-                      })}
+                  <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/70 flex items-center justify-between">
+                    <div>
+                      <span className="text-[11px] font-bold uppercase text-emerald-700 block">
+                        {t.permitLabel}
+                      </span>
+                      <span className="text-sm font-bold text-emerald-950">
+                        {formData.clearanceType === 'RENEWAL' ? t.permitRenewal : t.permitNew} — {formData.businessName}
+                      </span>
                     </div>
                   </div>
 
@@ -659,7 +861,17 @@ export default function BusinessPermitModal({ isOpen, onClose, isDemo = false, t
               )}
             </div>
 
-            {currentStep < 3 ? (
+            {currentStep === 2 && formData.clearanceType === 'RENEWAL' && selectedRenewalBusiness?.has_unpaid_fines ? (
+              <button
+                type="button"
+                onClick={onClose}
+                className={certModalFooterPrimaryClass}
+                style={{ backgroundColor: '#64748b' }}
+              >
+                <X className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span>{t.close}</span>
+              </button>
+            ) : currentStep < 3 ? (
               <button type="button" onClick={() => {
                 if (currentStep === 1) {
                   if (!formData.ownerFullName) { setErrors({ ownerFullName: true }); return; }
@@ -667,6 +879,10 @@ export default function BusinessPermitModal({ isOpen, onClose, isDemo = false, t
                 }
                 if (currentStep === 2) {
                   const e = {};
+                  if (formData.clearanceType === 'RENEWAL') {
+                    if (!selectedRenewalBusiness) e.renewalBusiness = true;
+                    if (selectedRenewalBusiness?.has_unpaid_fines) return;
+                  }
                   if (!formData.businessName) e.businessName = true;
                   if (!formData.natureOfBusiness) e.natureOfBusiness = true;
                   if (!formData.businessAddress) e.businessAddress = true;

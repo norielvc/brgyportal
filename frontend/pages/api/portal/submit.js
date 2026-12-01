@@ -1,5 +1,6 @@
 import path from "path";
 import fs from "fs/promises";
+import { upsertBusinessFromPermitRequest } from "../../../src/lib/businessSync";
 
 // Protection config — reads from Supabase system_settings, falls back to defaults
 const getProtectionConfig = async (supabase) => {
@@ -292,6 +293,28 @@ export default async function handler(req, res) {
       .join(" ")
       .trim();
 
+    if (
+      canonicalType === "business_permit" &&
+      String(formData.clearanceType || "").toUpperCase() === "RENEWAL" &&
+      formData.renewalBusinessId
+    ) {
+      const { data: unpaidFines } = await supabase
+        .from("business_fines")
+        .select("id, amount")
+        .eq("tenant_id", tenantId)
+        .eq("business_id", formData.renewalBusinessId)
+        .eq("status", "ACTIVE");
+
+      if (Array.isArray(unpaidFines) && unpaidFines.length > 0) {
+        return res.status(400).json({
+          success: false,
+          code: "UNPAID_FINES",
+          message:
+            "We kindly ask that you visit the Barangay Hall first to complete a quick verification before proceeding with your permit renewal. Thank you for your cooperation.",
+        });
+      }
+    }
+
     const insertData = {
       tenant_id: tenantId,
       reference_number: refNumber,
@@ -429,6 +452,14 @@ export default async function handler(req, res) {
 
     if (!error) {
       console.log(`✅ LIVE Request stored: ${refNumber}`);
+
+      if (canonicalType === "business_permit" && data) {
+        try {
+          await upsertBusinessFromPermitRequest(supabase, data);
+        } catch (bizErr) {
+          console.warn("⚠️ Auto-create business from permit failed:", bizErr?.message);
+        }
+      }
 
       // Create initial workflow assignment so staff can see it in their queue
       try {

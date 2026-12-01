@@ -31,6 +31,7 @@ import {
   CreditCard,
   PanelLeftClose,
   MessageCircle,
+  HandHeart,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { logout, getUserData, getAuthToken } from "@/lib/auth";
@@ -42,18 +43,6 @@ const mainMenuItems = [
     href: "/dashboard",
     icon: LayoutDashboard,
     description: "Overview & Analytics",
-  },
-  {
-    name: "Resident Database",
-    href: "/residents",
-    icon: Users,
-    description: "Master Census Record",
-  },
-  {
-    name: "EC Card",
-    href: "/id-management",
-    icon: CreditCard,
-    description: "EC Card registry",
   },
   {
     name: "Certificate Requests",
@@ -75,6 +64,30 @@ const mainMenuItems = [
     icon: Package,
     description: "Certificate pickups",
     navBadge: "pickupManagement",
+  },
+  {
+    name: "Resident Database",
+    href: "/residents",
+    icon: Users,
+    description: "Master Census Record",
+  },
+  {
+    name: "EC Card",
+    href: "/id-management",
+    icon: CreditCard,
+    description: "EC Card registry",
+  },
+  {
+    name: "Barangay Assistance",
+    href: "/assistance",
+    icon: HandHeart,
+    description: "Track resident assistance",
+  },
+  {
+    name: "Business Monitoring",
+    href: "/businesses",
+    icon: Building2,
+    description: "Track businesses & fines",
   },
   {
     name: "My Signature",
