@@ -698,10 +698,61 @@ export default function RequestsPage() {
   const [pendingActionCount, setPendingActionCount] = useState(0);
   const [requestToDelete, setRequestToDelete] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [requestToReturnToPickup, setRequestToReturnToPickup] = useState(null);
+  const [tableReturnNote, setTableReturnNote] = useState("");
+  const [isTableReturning, setIsTableReturning] = useState(false);
 
   const isAdminUser = ["admin", "superadmin", "super_admin"].includes(
     String(currentUser?.role || "").toLowerCase()
   );
+
+  const confirmReturnToPickupFromTable = async () => {
+    if (!isAdminUser || !requestToReturnToPickup?.id || isTableReturning) return;
+    const trimmedNote = tableReturnNote.trim();
+    if (!trimmedNote) {
+      toast.error("Please enter an audit note / reason before returning.");
+      return;
+    }
+    setIsTableReturning(true);
+    try {
+      const token = getAuthToken();
+      const response = await fetch(
+        `${API_URL}/certificates/${requestToReturnToPickup.id}/status`,
+        {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+            "x-tenant-id":
+              requestToReturnToPickup?.tenant_id ||
+              currentUser?.tenant_id ||
+              "ibaoeste",
+          },
+          body: JSON.stringify({
+            status: "ready",
+            action: "return_to_pickup",
+            comments: `Returned to Pickup Management by admin: ${trimmedNote}`,
+          }),
+        },
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.success) {
+        toast.error(data.message || "Failed to return request to Pickup Management");
+        return;
+      }
+      toast.success(
+        `${requestToReturnToPickup.reference_number || "Request"} returned to Pickup Management`,
+      );
+      setRequestToReturnToPickup(null);
+      setTableReturnNote("");
+      fetchRequests();
+    } catch (err) {
+      console.error("Return to pickup error:", err);
+      toast.error("Failed to return request to Pickup Management");
+    } finally {
+      setIsTableReturning(false);
+    }
+  };
 
   // Handle clicking outside of dropdowns
   useEffect(() => {
@@ -2228,24 +2279,41 @@ export default function RequestsPage() {
         )}
       {/* Pending Action Banner on Mobile & Desktop */}
       {pendingActionCount > 0 && (
-        <div className="flex items-center justify-between p-2 bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200/80 rounded-lg text-amber-900">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-md bg-amber-100 border border-amber-200 flex items-center justify-center shrink-0 text-amber-700">
-              <AlertTriangle className="w-3.5 h-3.5" />
+        <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 bg-gradient-to-r from-amber-50/90 via-amber-50/40 to-white border border-amber-200/90 border-l-4 border-l-amber-500 rounded-xl shadow-xs">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="relative w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-300/70 flex items-center justify-center shrink-0 text-amber-700">
+              <AlertTriangle className="w-4 h-4" />
+              <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-white animate-pulse" />
             </div>
             <div className="min-w-0">
-              <p className="text-[11px] font-bold text-amber-950 truncate">
-                {pendingActionCount} request{pendingActionCount > 1 ? "s" : ""} awaiting your review
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 text-[9px] font-black uppercase tracking-wider">
+                  Action Required
+                </span>
+                <p className="text-xs font-bold text-slate-900 truncate">
+                  {pendingActionCount} request{pendingActionCount > 1 ? "s" : ""} awaiting your review
+                </p>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                {viewMode === "assigned"
+                  ? "Select a request below to review, sign, or forward to the next step."
+                  : "Switch to My Assignments to act on your pending queue."}
               </p>
             </div>
           </div>
-          {viewMode !== "assigned" && (
+          {viewMode !== "assigned" ? (
             <button
+              type="button"
               onClick={() => setViewMode("assigned")}
-              className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-md text-[10px] font-bold shrink-0 transition-colors"
+              className="px-3 py-1.5 bg-[#03254c] hover:bg-[#021c38] text-white rounded-lg text-[11px] font-bold shrink-0 transition-colors shadow-xs"
             >
-              My tasks
+              View My Tasks
             </button>
+          ) : (
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-amber-200 text-amber-800 text-[11px] font-bold shrink-0 shadow-2xs">
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+              {pendingActionCount} Pending
+            </span>
           )}
         </div>
       )}
@@ -2598,17 +2666,33 @@ export default function RequestsPage() {
                           )}
                         </span>
                         {isAdminUser && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setRequestToDelete(request);
-                            }}
-                            className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                            title="Delete Request"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="flex items-center gap-1">
+                            {String(request.status || "").toLowerCase() === "released" && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setTableReturnNote("");
+                                  setRequestToReturnToPickup(request);
+                                }}
+                                className="p-1.5 text-amber-600 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition-colors"
+                                title="Return to Pickup Management"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setRequestToDelete(request);
+                              }}
+                              className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                              title="Delete Request"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         )}
                       </div>
                     </div>
@@ -2619,7 +2703,7 @@ export default function RequestsPage() {
                         <User className="w-4 h-4 text-slate-600" />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-xs sm:text-sm font-bold text-gray-900 truncate">
+                        <p className="text-xs sm:text-sm font-bold text-gray-900 truncate uppercase">
                           {request.applicant_name || request.full_name || "N/A"}
                         </p>
                         <p className="text-[11px] text-gray-500 mt-0.5 truncate flex items-center gap-1">
@@ -2741,7 +2825,7 @@ export default function RequestsPage() {
                               <User className="w-3.5 h-3.5 text-gray-500" />
                             </div>
                             <div className="min-w-0">
-                              <p className="font-semibold text-gray-900 text-[11px] truncate">
+                              <p className="font-semibold text-gray-900 text-[11px] truncate uppercase">
                                 {request.applicant_name ||
                                   request.full_name ||
                                   "N/A"}
@@ -2798,17 +2882,33 @@ export default function RequestsPage() {
                         </td>
                         {isAdminUser && (
                           <td className="px-2.5 py-1.5 text-right whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setRequestToDelete(request);
-                              }}
-                              className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors inline-flex items-center justify-center"
-                              title="Delete Request"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-1">
+                              {String(request.status || "").toLowerCase() === "released" && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setTableReturnNote("");
+                                    setRequestToReturnToPickup(request);
+                                  }}
+                                  className="p-1.5 text-amber-600 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition-colors inline-flex items-center justify-center"
+                                  title="Return to Pickup Management"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setRequestToDelete(request);
+                                }}
+                                className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors inline-flex items-center justify-center"
+                                title="Delete Request"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </td>
                         )}
                       </tr>
@@ -2846,6 +2946,7 @@ export default function RequestsPage() {
           }}
           onAction={handleAction}
           onUpdate={handleUpdateDetails}
+          onRefreshRequests={() => fetchRequests()}
           onDelete={
             isAdminUser ? (req) => setRequestToDelete(req) : undefined
           }
@@ -2909,6 +3010,70 @@ export default function RequestsPage() {
         onCancel={() => !isDeleting && setRequestToDelete(null)}
         isLoading={isDeleting}
       />
+
+      {/* Return to Pickup Management Modal (Admin Only) */}
+      {requestToReturnToPickup && (
+        <Modal
+          isOpen={true}
+          onClose={() => !isTableReturning && setRequestToReturnToPickup(null)}
+          title="Return to Pickup Management"
+          maxWidth="max-w-md"
+        >
+          <div className="p-5 space-y-4">
+            <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-xl p-3">
+              <div className="bg-amber-100 p-2 rounded-lg shrink-0">
+                <RotateCcw className="w-4 h-4 text-amber-700" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-amber-950">
+                  {requestToReturnToPickup.reference_number} ·{" "}
+                  {requestToReturnToPickup.applicant_name ||
+                    requestToReturnToPickup.full_name ||
+                    "Applicant"}
+                </p>
+                <p className="text-[11px] text-amber-800 mt-0.5">
+                  This will move the released request back to Pickup Management (Releasing Team) for editing or correction.
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase text-gray-700 mb-1.5">
+                Audit Note / Reason <span className="text-red-600">*</span>
+              </label>
+              <textarea
+                rows={3}
+                value={tableReturnNote}
+                onChange={(e) => setTableReturnNote(e.target.value)}
+                placeholder="Enter reason for returning to Pickup Management (e.g. Wrong release, need to edit details)..."
+                className="w-full px-3 py-2 text-xs bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 outline-none"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setRequestToReturnToPickup(null);
+                  setTableReturnNote("");
+                }}
+                disabled={isTableReturning}
+                className="px-4 py-2 text-xs font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmReturnToPickupFromTable()}
+                disabled={isTableReturning || !tableReturnNote.trim()}
+                className="px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-lg transition-colors disabled:opacity-50"
+              >
+                {isTableReturning ? "Returning…" : "Confirm Return"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -3290,6 +3455,7 @@ function RequestDetailsModal({
   onClose,
   onAction,
   onUpdate,
+  onRefreshRequests,
   onDelete,
   setSelectedRequest,
   getStatusColor,
@@ -3338,6 +3504,53 @@ function RequestDetailsModal({
     return `Submit & Forward — ${inspectionNextWorkflowStep.name}`;
   })();
   const canAct = canUserTakeAction(request);
+  const isAdminUser = ["admin", "superadmin", "super_admin"].includes(
+    String(currentUser?.role || "").toLowerCase(),
+  );
+  const [returningToPickup, setReturningToPickup] = useState(false);
+  const [confirmReturnToPickup, setConfirmReturnToPickup] = useState(false);
+  const [returnToPickupNote, setReturnToPickupNote] = useState("");
+
+  const handleReturnToPickup = async () => {
+    if (!isAdminUser || request.status !== "released" || returningToPickup) return;
+    const trimmedNote = returnToPickupNote.trim();
+    if (!trimmedNote) {
+      toast.error("Please enter a reason / note before returning to Pickup Management.");
+      return;
+    }
+    setReturningToPickup(true);
+    try {
+      const token = getAuthToken();
+      const response = await fetch(`${API_URL}/certificates/${request.id}/status`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          "x-tenant-id": request?.tenant_id || currentUser?.tenant_id || "ibaoeste",
+        },
+        body: JSON.stringify({
+          status: "ready",
+          action: "return_to_pickup",
+          comments: `Returned to Pickup Management by admin: ${trimmedNote}`,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.success) {
+        toast.error(data.message || "Failed to return request to Pickup Management");
+        return;
+      }
+      toast.success("Request returned to Pickup Management");
+      setConfirmReturnToPickup(false);
+      setReturnToPickupNote("");
+      onRefreshRequests?.();
+      onClose?.();
+    } catch (error) {
+      console.error("Return to pickup error:", error);
+      toast.error("Failed to return request to Pickup Management");
+    } finally {
+      setReturningToPickup(false);
+    }
+  };
   const isGuardianship = isGuardianshipCertificate(request);
   const isMedicoLegal = isMedicoLegalCertificate(request);
   const isDeath = isNaturalDeathCertificate(request);
@@ -4387,6 +4600,75 @@ function RequestDetailsModal({
                     </div>
                   </div>
                 )}
+
+              {/* Admin Return Released Request to Pickup Management Banner */}
+              {isAdminUser && request.status === "released" && (
+                <div className="bg-amber-50 p-3 rounded-xl border border-amber-200 text-amber-950 space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-2.5">
+                      <div className="bg-amber-100 p-1.5 rounded-lg shrink-0 mt-0.5">
+                        <RotateCcw className="w-4 h-4 text-amber-700" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <h4 className="text-xs font-black uppercase leading-tight text-amber-900">
+                          Released Request (Admin Controls)
+                        </h4>
+                        <p className="text-[11px] font-medium text-amber-800 mt-0.5">
+                          Need to edit or fix a wrong release? Return this request back to Pickup Management (Releasing Team).
+                        </p>
+                      </div>
+                    </div>
+                    {!confirmReturnToPickup && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReturnToPickupNote("");
+                          setConfirmReturnToPickup(true);
+                        }}
+                        disabled={returningToPickup}
+                        className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-bold shrink-0 transition-colors disabled:opacity-50"
+                      >
+                        Return to Pickup Management
+                      </button>
+                    )}
+                  </div>
+                  {confirmReturnToPickup && (
+                    <div className="pt-2 border-t border-amber-200/80 space-y-2">
+                      <label className="block text-[11px] font-bold uppercase text-amber-900">
+                        Audit Note / Reason <span className="text-red-600">*</span>
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={returnToPickupNote}
+                        onChange={(e) => setReturnToPickupNote(e.target.value)}
+                        placeholder="Enter reason for returning to Pickup Management (e.g. Wrong release, need to edit details)..."
+                        className="w-full px-3 py-2 text-xs bg-white border border-amber-300 rounded-lg focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 outline-none"
+                      />
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmReturnToPickup(false);
+                            setReturnToPickupNote("");
+                          }}
+                          disabled={returningToPickup}
+                          className="px-2.5 py-1.5 bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleReturnToPickup()}
+                          disabled={returningToPickup || !returnToPickupNote.trim()}
+                          className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-bold transition-colors disabled:opacity-50"
+                        >
+                          {returningToPickup ? "Returning…" : "Confirm Return"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Business Permit Preparation Guidance Banner */}
               {request.status === "oic_review" &&
@@ -6275,30 +6557,40 @@ function RequestDetailsModal({
                       ? `${entry.users.first_name || ""} ${entry.users.last_name || ""}`.trim() || entry.users.email
                       : entry.performed_by_name || entry.performed_by_email || "System";
                     const action = String(entry.action || "").toLowerCase();
+                    const isReturnAction = action === "return" || action === "return_to_pickup";
+                    const isPickupAction = action === "pickup" || action === "release";
+                    const actionLabel =
+                      action === "submitted"
+                        ? "Submitted"
+                        : action === "return_to_pickup"
+                          ? "Returned to Pickup"
+                          : action === "pickup"
+                            ? "Picked Up / Released"
+                            : entry.action || "Update";
                     const actionClass =
-                      action === "approve"
+                      action === "approve" || isPickupAction
                         ? "bg-emerald-50 text-emerald-700"
                         : action === "reject"
                           ? "bg-rose-50 text-rose-700"
-                          : action === "return"
+                          : isReturnAction
                             ? "bg-amber-50 text-amber-700"
                             : action === "note"
                               ? "bg-violet-50 text-violet-700"
                               : "bg-blue-50 text-blue-700";
                     const iconWrap =
-                      action === "approve"
+                      action === "approve" || isPickupAction
                         ? "bg-emerald-50 text-emerald-600"
                         : action === "reject"
                           ? "bg-rose-50 text-rose-600"
-                          : action === "return"
+                          : isReturnAction
                             ? "bg-amber-50 text-amber-600"
                             : "bg-slate-100 text-slate-500";
                     return (
                       <div key={index} className="flex gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2">
                         <div className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${iconWrap}`}>
-                          {action === "approve" ? <CheckCircle className="w-3.5 h-3.5" />
+                          {action === "approve" || isPickupAction ? <CheckCircle className="w-3.5 h-3.5" />
                             : action === "reject" ? <XCircle className="w-3.5 h-3.5" />
-                              : action === "return" ? <RotateCcw className="w-3.5 h-3.5" />
+                              : isReturnAction ? <RotateCcw className="w-3.5 h-3.5" />
                                 : action === "note" ? <MessageCircle className="w-3.5 h-3.5" />
                                   : <FileText className="w-3.5 h-3.5" />}
                         </div>
@@ -6311,7 +6603,7 @@ function RequestDetailsModal({
                           </div>
                           <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                             <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded uppercase ${actionClass}`}>
-                              {action === "submitted" ? "Submitted" : entry.action || "Update"}
+                              {actionLabel}
                             </span>
                             {entry.step_name && (
                               <span className="text-[10px] font-medium text-slate-500 uppercase">{entry.step_name}</span>
@@ -13285,20 +13577,34 @@ function ORPreviewSection({
     try {
       const token = getAuthToken();
       const trimmedOr = orNumberInput.trim();
-      if (!trimmedOr) {
-        toast.error("Enter the Official Receipt (OR) number.");
+      const trimmedAmount = String(amountInput ?? "").trim();
+      const trimmedCtrl = bcControlInput.trim();
+      const isClearingAll =
+        (isEditingOR || Boolean(orData)) &&
+        !trimmedOr &&
+        !trimmedAmount &&
+        !trimmedCtrl;
+
+      if (!trimmedOr && !isClearingAll) {
+        toast.error(
+          isEditingOR || orData
+            ? "Clear all fields (OR, Amount, BC Control No.) to remove the OR, or enter an OR number."
+            : "Enter the Official Receipt (OR) number.",
+        );
         setSaving(false);
         return;
       }
 
-      const body = {
-        or_number: trimmedOr,
-        amount:
-          amountInput !== "" && !Number.isNaN(Number(amountInput))
-            ? Number(amountInput)
-            : undefined,
-        control_number: bcControlInput.trim() || undefined,
-      };
+      const body = isClearingAll
+        ? { clear: true }
+        : {
+            or_number: trimmedOr,
+            amount:
+              trimmedAmount !== "" && !Number.isNaN(Number(trimmedAmount))
+                ? Number(trimmedAmount)
+                : undefined,
+            control_number: trimmedCtrl || undefined,
+          };
 
       const response = await fetch(
         `${API_URL}/official-receipts/generate/${request.id}`,
@@ -13327,6 +13633,21 @@ function ORPreviewSection({
       }
       if (!response.ok || !data.success) {
         toast.error(data.message || "Failed to assign Official Receipt");
+        return;
+      }
+
+      if (data.cleared) {
+        setORData(null);
+        setORContent("");
+        setOrNumberInput("");
+        setAmountInput("");
+        setBcControlInput("");
+        setIsEditingOR(false);
+        if (reportedHasOrRef.current !== false) {
+          reportedHasOrRef.current = false;
+          onORChange?.(false);
+        }
+        toast.success("Official Receipt details cleared");
         return;
       }
 
@@ -13490,19 +13811,33 @@ function ORPreviewSection({
 
         <div className="flex flex-col sm:flex-row sm:justify-end gap-2">
           {isEditingOR && (
-            <button
-              type="button"
-              onClick={() => setIsEditingOR(false)}
-              disabled={saving}
-              className="w-full sm:w-auto px-4 py-2.5 bg-white border border-slate-200 text-slate-700 rounded-lg text-xs font-bold hover:bg-slate-100 transition-colors disabled:opacity-50"
-            >
-              Cancel
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setOrNumberInput("");
+                  setAmountInput("");
+                  setBcControlInput("");
+                }}
+                disabled={saving}
+                className="w-full sm:w-auto px-4 py-2.5 bg-white border border-rose-200 text-rose-600 rounded-lg text-xs font-bold hover:bg-rose-50 transition-colors disabled:opacity-50"
+              >
+                Clear Fields
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsEditingOR(false)}
+                disabled={saving}
+                className="w-full sm:w-auto px-4 py-2.5 bg-white border border-slate-200 text-slate-700 rounded-lg text-xs font-bold hover:bg-slate-100 transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+            </>
           )}
           <button
             type="button"
             onClick={handleAssignOr}
-            disabled={saving || !orNumberInput.trim()}
+            disabled={saving || (!isEditingOR && !orNumberInput.trim())}
             className={`w-full sm:w-auto sm:min-w-[11rem] px-5 py-2.5 ${assignBtn} text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50`}
           >
             {saving ? (
@@ -13578,24 +13913,6 @@ function ORPreviewSection({
                 <Edit className="w-3.5 h-3.5" />
                 Edit
               </button>
-              <button
-                type="button"
-                onClick={() => setShowFullOR(true)}
-                disabled={!orContent}
-                className="px-3 py-1.5 bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-100 transition-colors flex items-center gap-1.5 text-xs font-bold disabled:opacity-50"
-              >
-                <Eye className="w-3.5 h-3.5" />
-                View
-              </button>
-              <button
-                type="button"
-                onClick={handlePrintOR}
-                disabled={!orContent}
-                className="px-3 py-1.5 bg-teal-600 text-white rounded-lg hover:bg-teal-700 transition-colors flex items-center gap-1.5 text-xs font-bold disabled:opacity-50"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                Print
-              </button>
             </div>
           </div>
         </div>
@@ -13634,33 +13951,6 @@ function ORPreviewSection({
               >
                 <Edit className="w-4 h-4" />
                 Edit OR
-              </button>
-              <button
-                onClick={() => setShowFullOR(true)}
-                disabled={!orContent}
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
-                title={!orContent ? "OR file not available" : "View full OR"}
-              >
-                <Eye className="w-4 h-4" />
-                View Full OR
-              </button>
-              <button
-                onClick={handlePrintOR}
-                disabled={!orContent}
-                className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center gap-2 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
-                title={!orContent ? "OR file not available" : "Print OR"}
-              >
-                <Printer className="w-4 h-4" />
-                Print OR
-              </button>
-              <button
-                onClick={handleDownloadOR}
-                disabled={!orContent}
-                className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors flex items-center gap-2 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
-                title={!orContent ? "OR file not available" : "Download OR"}
-              >
-                <Download className="w-4 h-4" />
-                Download
               </button>
             </div>
           </div>
@@ -13712,51 +14002,6 @@ function ORPreviewSection({
             </div>
           </div>
         </div>
-      )}
-
-      {/* Full OR Modal */}
-      {showFullOR && orContent && (
-        <Modal
-          isOpen={true}
-          onClose={() => setShowFullOR(false)}
-          title={`Official Receipt ${orData.or_number}`}
-          maxWidth="max-w-4xl"
-        >
-          <div className="p-6">
-            <div className="mb-4 flex justify-between items-center">
-              <h3 className="text-lg font-bold text-blue-800">
-                Official Receipt Preview
-              </h3>
-              <div className="flex gap-3">
-                <button
-                  onClick={handlePrintOR}
-                  className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center gap-2"
-                >
-                  <Printer className="w-4 h-4" />
-                  Print OR
-                </button>
-                <button
-                  onClick={handleDownloadOR}
-                  className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors flex items-center gap-2"
-                >
-                  <Download className="w-4 h-4" />
-                  Download
-                </button>
-                <button
-                  onClick={() => setShowFullOR(false)}
-                  className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-
-            <div
-              className="border border-gray-300 rounded-lg overflow-auto max-h-[70vh] bg-white"
-              dangerouslySetInnerHTML={{ __html: orContent }}
-            />
-          </div>
-        </Modal>
       )}
     </>
   );

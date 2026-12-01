@@ -1,5 +1,6 @@
 import { supabase } from "../../../lib/supabase";
 import { authenticateToken } from "../../../src/lib/api-auth";
+import { deleteResidentById } from "../../../src/lib/deleteResident";
 import {
   getResidentEcLinkStatus,
   syncEcCardsFromResident,
@@ -96,17 +97,38 @@ export default async function handler(req, res) {
       return res.status(500).json({ success: false, message: error.message });
     }
   } else if (req.method === "DELETE") {
-    try {
-      const { error } = await supabase
-        .from("residents")
-        .delete()
-        .eq("id", id)
-        .eq("tenant_id", tenantId);
+  try {
+      const user = await authenticateToken(req, res);
+      if (!user) return;
 
-      if (error) throw error;
-      return res
-        .status(200)
-        .json({ success: true, message: "Resident deleted successfully" });
+      const role = String(user.role || "").toLowerCase();
+      if (!["admin", "superadmin", "super_admin"].includes(role)) {
+        return res.status(403).json({
+          success: false,
+          message: "Only administrators can delete residents.",
+        });
+      }
+
+      const effectiveTenantId = user.tenant_id || tenantId;
+      if (!effectiveTenantId) {
+        return res
+          .status(403)
+          .json({ success: false, message: "Tenant context required" });
+      }
+
+      const result = await deleteResidentById(supabase, effectiveTenantId, id);
+      if (!result.ok) {
+        return res.status(result.status || 500).json({
+          success: false,
+          message: result.message,
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: result.message,
+        summary: result.summary,
+      });
     } catch (error) {
       console.error("Error deleting resident:", error);
       return res.status(500).json({ success: false, message: error.message });

@@ -853,6 +853,18 @@ export default function Residents() {
     try {
       // Clean up data for database compatibility
       const cleanedData = { ...formData };
+      const SKIP_UPPERCASE = new Set([
+        "email",
+        "contact_number",
+        "date_of_birth",
+        "date_of_death",
+        "census_resident_number",
+      ]);
+      Object.keys(cleanedData).forEach((k) => {
+        if (!SKIP_UPPERCASE.has(k) && typeof cleanedData[k] === "string") {
+          cleanedData[k] = cleanedData[k].toUpperCase();
+        }
+      });
       const censusAddress = deriveCensusAddressFromForm(cleanedData);
       const subInfo = getSubdivisionInfo(cleanedData.purok);
 
@@ -1765,7 +1777,7 @@ export default function Residents() {
         >
           {selectedResident && (
             <div className="rounded-lg border border-gray-200 bg-gray-50/90 px-3 py-2">
-              <p className="text-sm font-bold text-gray-900 leading-tight truncate">
+              <p className="text-sm font-bold text-gray-900 leading-tight truncate uppercase">
                 {selectedResident.last_name}, {selectedResident.first_name}{" "}
                 {selectedResident.middle_name} {selectedResident.suffix}
               </p>

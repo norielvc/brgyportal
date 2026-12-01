@@ -4,11 +4,45 @@ import {
   withNormalizedCensusResidentNumber,
 } from "../../../src/lib/censusResidentNumber";
 
+const RESIDENT_UPPERCASE_FIELDS = new Set([
+  "first_name",
+  "middle_name",
+  "last_name",
+  "suffix",
+  "second_name",
+  "place_of_birth",
+  "residential_address",
+  "house_number",
+  "purok",
+  "phase",
+  "block",
+  "lot",
+  "subdivision",
+  "barangay",
+  "municipality",
+  "province",
+  "gender",
+  "civil_status",
+  "occupation",
+  "citizenship",
+  "religion",
+  "cause_of_death",
+  "case_record_history",
+  "purok_as_in_sheet",
+  "subdivision_as_in_sheet",
+  "structured_subdivision",
+]);
+
 const sanitizeResidentData = (data) => {
   const sanitized = { ...data };
   Object.keys(sanitized).forEach((key) => {
     if (sanitized[key] === "") {
       sanitized[key] = null;
+    } else if (
+      RESIDENT_UPPERCASE_FIELDS.has(key) &&
+      typeof sanitized[key] === "string"
+    ) {
+      sanitized[key] = sanitized[key].trim().toUpperCase();
     }
   });
   if (sanitized.census_resident_number != null) {

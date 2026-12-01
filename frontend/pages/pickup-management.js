@@ -69,7 +69,7 @@ export default function PickupManagementPage() {
         body: JSON.stringify({
           status: 'released',
           action: 'pickup',
-          comment: `Manually released to: ${pickedUpBy}`
+          comments: `Manually released to: ${pickedUpBy}`
         })
       });
 
@@ -849,6 +849,50 @@ function CertificateDetailsModal({ certificate, currentUser, onClose, onUpdated,
   const [isEditing, setIsEditing] = useState(false);
   const [loadingEdit, setLoadingEdit] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [returningToPickup, setReturningToPickup] = useState(false);
+  const [confirmReturnToPickup, setConfirmReturnToPickup] = useState(false);
+  const [returnToPickupNote, setReturnToPickupNote] = useState("");
+
+  const handleReturnToPickup = async () => {
+    if (!isAdmin || certificate.status !== "released" || returningToPickup) return;
+    const trimmedNote = returnToPickupNote.trim();
+    if (!trimmedNote) {
+      toast.error("Please enter a reason / note before returning to Pickup Management.");
+      return;
+    }
+    setReturningToPickup(true);
+    try {
+      const token = getAuthToken();
+      const res = await fetch(`${API_URL}/certificates/${certificate.id}/status`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          "x-tenant-id": certificate?.tenant_id || currentUser?.tenant_id || "ibaoeste",
+        },
+        body: JSON.stringify({
+          status: "ready",
+          action: "return_to_pickup",
+          comments: `Returned to Pickup Management by admin: ${trimmedNote}`,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        toast.error(data.message || "Failed to return request to Pickup Management");
+        return;
+      }
+      toast.success("Request returned to Pickup Management");
+      setConfirmReturnToPickup(false);
+      setReturnToPickupNote("");
+      onUpdated?.();
+      handleSmoothClose();
+    } catch (err) {
+      console.error("Return to pickup error:", err);
+      toast.error("Failed to return request to Pickup Management");
+    } finally {
+      setReturningToPickup(false);
+    }
+  };
   const [editData, setEditData] = useState({
     full_name: "",
     contact_number: "",
@@ -1298,6 +1342,55 @@ function CertificateDetailsModal({ certificate, currentUser, onClose, onUpdated,
             >
               Close
             </button>
+            {isAdmin && certificate.status === 'released' && (
+              !confirmReturnToPickup ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReturnToPickupNote("");
+                    setConfirmReturnToPickup(true);
+                  }}
+                  disabled={returningToPickup}
+                  className="w-full sm:w-auto px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+                >
+                  Return to Pickup Management
+                </button>
+              ) : (
+                <div className="w-full flex flex-col gap-2 bg-amber-50 border border-amber-200 rounded-xl p-3">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-amber-900">
+                    Audit Note / Reason <span className="text-red-600">*</span>
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={returnToPickupNote}
+                    onChange={(e) => setReturnToPickupNote(e.target.value)}
+                    placeholder="Enter reason for returning to Pickup Management (e.g. Wrong release, need to edit)..."
+                    className="w-full px-3 py-2 text-xs bg-white border border-amber-300 rounded-lg focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 outline-none"
+                  />
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmReturnToPickup(false);
+                        setReturnToPickupNote("");
+                      }}
+                      disabled={returningToPickup}
+                      className="px-3.5 py-2 bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 rounded-lg text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleReturnToPickup()}
+                      disabled={returningToPickup || !returnToPickupNote.trim()}
+                      className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-50"
+                    >
+                      {returningToPickup ? "Returning…" : "Confirm Return"}
+                    </button>
+                  </div>
+                </div>
+              )
+            )}
             {['ready', 'ready_for_pickup'].includes(certificate.status) &&
               String(certificate.pickup_method || "pickup").toLowerCase() !==
                 "online" && (
