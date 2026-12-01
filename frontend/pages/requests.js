@@ -9813,7 +9813,7 @@ function CertificatePreviewModal({
               </div>
             </div>
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              {isChairmanApproved ? (
+              {isChairmanApproved || (isBusinessPermitRequest && businessPreviewTab === "inspection") ? (
                 <>
                   {/* Print button — opens print window (perfect fidelity) */}
                   <button
