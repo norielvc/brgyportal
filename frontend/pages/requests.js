@@ -6608,6 +6608,18 @@ function RequestDetailsModal({
                             {entry.step_name && (
                               <span className="text-[10px] font-medium text-slate-500 uppercase">{entry.step_name}</span>
                             )}
+                            {action === "approve" && (
+                              entry.signature_data && String(entry.signature_data).trim() ? (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200 uppercase">
+                                  <PenTool className="w-2.5 h-2.5" />
+                                  With Signature
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 uppercase">
+                                  No Signature
+                                </span>
+                              )
+                            )}
                           </div>
                           {(entry.comments || entry.comment) && (
                             <p className="mt-1.5 text-xs text-slate-700 leading-snug">
@@ -8562,6 +8574,9 @@ function computeLastReturnTimeFromHistory(history) {
     "approve",
     "forward",
     "physical_inspection",
+    "pickup",
+    "release",
+    "return_to_pickup",
   ];
   const returnEvents = (history || []).filter((h) => {
     const action = (h.action || "").toLowerCase();
