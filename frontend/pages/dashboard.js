@@ -383,11 +383,10 @@ export default function Dashboard() {
         <div className="flex items-center gap-2 ml-auto">
           <button
             onClick={() => setShowFilters(!showFilters)}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all border ${
-              activeFilterCount > 0 || showFilters
-                ? "bg-gray-100 text-[#03254c] border-gray-300"
-                : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"
-            }`}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all border ${activeFilterCount > 0 || showFilters
+              ? "bg-gray-100 text-[#03254c] border-gray-300"
+              : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"
+              }`}
           >
             <Filter className="w-3.5 h-3.5" />
             <span>Filters</span>
@@ -863,11 +862,10 @@ export default function Dashboard() {
                 </div>
               </div>
               <span
-                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                  (ov.overdueCount || 0) > 0
-                    ? "bg-rose-50 text-rose-700 border border-rose-200"
-                    : "bg-gray-100 text-gray-700 border border-gray-200"
-                }`}
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${(ov.overdueCount || 0) > 0
+                  ? "bg-rose-50 text-rose-700 border border-rose-200"
+                  : "bg-gray-100 text-gray-700 border border-gray-200"
+                  }`}
               >
                 {(ov.overdueCount || 0) > 0 ? "Action Required" : "Compliant"}
               </span>
@@ -877,19 +875,17 @@ export default function Dashboard() {
               {/* Overdue */}
               <div
                 onClick={() => router.push("/requests?overdue=true")}
-                className={`p-3 rounded-xl border cursor-pointer transition-all ${
-                  (ov.overdueCount || 0) > 0
-                    ? "bg-rose-50/60 border-rose-200 hover:bg-rose-50"
-                    : "bg-gray-50 hover:bg-gray-100 border-gray-100"
-                }`}
+                className={`p-3 rounded-xl border cursor-pointer transition-all ${(ov.overdueCount || 0) > 0
+                  ? "bg-rose-50/60 border-rose-200 hover:bg-rose-50"
+                  : "bg-gray-50 hover:bg-gray-100 border-gray-100"
+                  }`}
               >
                 <p className="text-[10px] font-bold text-gray-700 uppercase">
                   Overdue
                 </p>
                 <p
-                  className={`text-2xl font-black tabular-nums mt-0.5 ${
-                    (ov.overdueCount || 0) > 0 ? "text-rose-700" : "text-gray-900"
-                  }`}
+                  className={`text-2xl font-black tabular-nums mt-0.5 ${(ov.overdueCount || 0) > 0 ? "text-rose-700" : "text-gray-900"
+                    }`}
                 >
                   {ov.overdueCount ?? 0}
                 </p>
@@ -1105,9 +1101,8 @@ export default function Dashboard() {
                     </div>
 
                     <span
-                      className={`text-[10px] font-bold mt-2 uppercase ${
-                        isToday ? "text-[#03254c] font-black" : "text-gray-400"
-                      }`}
+                      className={`text-[10px] font-bold mt-2 uppercase ${isToday ? "text-[#03254c] font-black" : "text-gray-400"
+                        }`}
                     >
                       {isToday ? "Today" : d.date.split(" ")[0]}
                     </span>
@@ -1190,11 +1185,10 @@ export default function Dashboard() {
                 Urgent Action Queue
               </h3>
               <span
-                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                  (ov.overdueCount || 0) > 0
-                    ? "bg-rose-50 text-rose-700 border border-rose-200 font-black"
-                    : "bg-gray-100 text-gray-600"
-                }`}
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${(ov.overdueCount || 0) > 0
+                  ? "bg-rose-50 text-rose-700 border border-rose-200 font-black"
+                  : "bg-gray-100 text-gray-600"
+                  }`}
               >
                 {ov.overdueCount || 0} Overdue
               </span>
@@ -1267,16 +1261,15 @@ export default function Dashboard() {
                         <div
                           className="h-full rounded-full bg-[#03254c]"
                           style={{
-                            width: `${
-                              (s.completed /
-                                Math.max(
-                                  ...(data?.topStaff || []).map(
-                                    (t) => t.completed
-                                  ),
-                                  1
-                                )) *
+                            width: `${(s.completed /
+                              Math.max(
+                                ...(data?.topStaff || []).map(
+                                  (t) => t.completed
+                                ),
+                                1
+                              )) *
                               100
-                            }%`,
+                              }%`,
                           }}
                         />
                       </div>
@@ -1562,16 +1555,15 @@ export default function Dashboard() {
                   <div
                     className="h-full bg-[#03254c] rounded-full transition-all duration-500"
                     style={{
-                      width: `${
-                        subData.requests?.isUnlimited
-                          ? 100
-                          : Math.min(
-                              100,
-                              ((subData.requests?.used || 0) /
-                                (subData.requests?.total || 1)) *
-                                100
-                            )
-                      }%`,
+                      width: `${subData.requests?.isUnlimited
+                        ? 100
+                        : Math.min(
+                          100,
+                          ((subData.requests?.used || 0) /
+                            (subData.requests?.total || 1)) *
+                          100
+                        )
+                        }%`,
                     }}
                   />
                 </div>
@@ -1591,16 +1583,15 @@ export default function Dashboard() {
                   <div
                     className="h-full bg-gray-700 rounded-full transition-all duration-500"
                     style={{
-                      width: `${
-                        subData.staff?.isUnlimited
-                          ? 100
-                          : Math.min(
-                              100,
-                              ((subData.staff?.used || 0) /
-                                (subData.staff?.total || 1)) *
-                                100
-                            )
-                      }%`,
+                      width: `${subData.staff?.isUnlimited
+                        ? 100
+                        : Math.min(
+                          100,
+                          ((subData.staff?.used || 0) /
+                            (subData.staff?.total || 1)) *
+                          100
+                        )
+                        }%`,
                     }}
                   />
                 </div>

@@ -37,7 +37,8 @@ export default async function handler(req, res) {
     return res.status(403).json({ success: false, message: "Tenant context required" });
 
   const { id } = req.query;
-  const { comments, current_step, action, signatureData } = req.body;
+  const { current_step, action, signatureData } = req.body;
+  const comments = req.body?.comments ?? req.body?.comment ?? "";
   let rawStatus = req.body?.status;
 
   // Fetch current cert to know its current status before update
@@ -47,6 +48,21 @@ export default async function handler(req, res) {
     .eq("id", id)
     .eq("tenant_id", tenantId)
     .single();
+
+  const isAdminRole = ["admin", "superadmin", "super_admin"].includes(
+    String(user.role || "").toLowerCase(),
+  );
+  if (
+    (action === "return_to_pickup" ||
+      (currentCert?.status === "released" &&
+        ["ready", "ready_for_pickup"].includes(String(rawStatus || "").toLowerCase()))) &&
+    !isAdminRole
+  ) {
+    return res.status(403).json({
+      success: false,
+      message: "Only administrators can return a released request to Pickup Management.",
+    });
+  }
 
   if (
     action === "approve" &&
@@ -73,11 +89,11 @@ export default async function handler(req, res) {
       .maybeSingle();
     const { data: priorHistory } = await supabase
       .from("workflow_history")
-      .select("action, step_name, previous_status, new_status")
+      .select("action, step_name, previous_status, new_status, created_at")
       .eq("request_id", id)
       .eq("tenant_id", tenantId)
       .order("created_at", { ascending: false })
-      .limit(30);
+      .limit(40);
 
     const target = resolveBusinessPermitApproveTarget(steps, {
       status: currentCert.status,
@@ -110,7 +126,6 @@ export default async function handler(req, res) {
 
   const dbStatus = (status === "witness_verification" || status === "Witness Verification") ? "processing" : status;
   const updateData = { status: dbStatus, updated_at: new Date().toISOString() };
-  if (current_step) updateData.current_step = current_step;
 
   const { data, error } = await supabase
     .from("certificate_requests")
@@ -129,8 +144,9 @@ export default async function handler(req, res) {
     .eq("tenant_id", tenantId)
     .eq("status", "pending");
 
-  // Fetch workflow config to get official role for this step
+  // Fetch workflow config to get step_id and official role for this step
   let officialRole = null;
+  let historyStepId = ["released", "ready", "ready_for_pickup"].includes(String(status || "").toLowerCase()) || ["pickup", "return_to_pickup"].includes(String(action || "").toLowerCase()) ? 999 : 0;
   try {
     const { data: wfConfig } = await supabase
       .from("workflow_configurations")
@@ -140,15 +156,26 @@ export default async function handler(req, res) {
       .single();
     const steps = wfConfig?.workflow_config?.steps || [];
     const matchingStep = steps.find(s => s.status === currentCert?.status);
+    if (matchingStep?.id != null && Number.isFinite(Number(matchingStep.id))) {
+      historyStepId = Number(matchingStep.id);
+    }
     officialRole = matchingStep?.officialRole || null;
   } catch (e) { /* ignore */ }
 
+  const resolvedHistoryStepName =
+    action === "return_to_pickup"
+      ? "Return to Pickup Management"
+      : action === "pickup" || status === "released"
+        ? "Pickup / Release"
+        : current_step || currentCert?.status?.replace(/_/g, " ") || status;
+
   // Log to workflow history
-  await supabase.from("workflow_history").insert([{
+  const { error: historyErr } = await supabase.from("workflow_history").insert([{
     tenant_id: tenantId,
     request_id: id,
     request_type: data.certificate_type,
-    step_name: current_step || currentCert?.status?.replace(/_/g, ' ') || status,
+    step_id: historyStepId,
+    step_name: resolvedHistoryStepName,
     action: action || "approve",
     performed_by: user._id,
     comments: comments || "",
@@ -157,6 +184,9 @@ export default async function handler(req, res) {
     previous_status: currentCert?.status || null,
     new_status: status,
   }]);
+  if (historyErr) {
+    console.error("[STATUS] workflow_history insert failed:", historyErr.message);
+  }
 
   const stepName =
     current_step || currentCert?.status?.replace(/_/g, " ") || status;
@@ -215,11 +245,11 @@ export default async function handler(req, res) {
           .maybeSingle();
         const { data: priorHistory } = await supabase
           .from("workflow_history")
-          .select("action, step_name, previous_status, new_status")
+          .select("action, step_name, previous_status, new_status, created_at")
           .eq("request_id", id)
           .eq("tenant_id", tenantId)
           .order("created_at", { ascending: false })
-          .limit(30);
+          .limit(40);
         const target = resolveBusinessPermitApproveTarget(steps, {
           status: currentCert?.status,
           assignmentStepId: pendingAssignment?.step_id,

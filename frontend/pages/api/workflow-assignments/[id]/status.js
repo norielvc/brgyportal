@@ -1,18 +1,64 @@
 import { authenticateToken } from "../../../../src/lib/api-auth";
 import { supabase } from "../../../../lib/supabase";
 import {
-  clearCaptainSignatureDetails,
-  mergeCaptainSignatureDetails,
-} from "../../../../src/lib/captainSignatureDetails";
-import {
-  certificateStatusForStep,
   normalizeCertificateStatus,
-  normalizeStepStatusKey,
   resolveBusinessPermitApproveTarget,
   resolveBusinessPermitCaptainStep,
-  workflowApproveStatusAligned,
   workflowStatusesMatch,
 } from "../../../../src/lib/workflowStatus";
+
+function shouldPersistCaptainSignature({
+  certStatus,
+  stepName,
+  officialRole,
+  signatureData,
+}) {
+  if (!signatureData) return false;
+  if (certStatus === "captain_approval") return true;
+  const step = (stepName || "").toLowerCase();
+  const role = (officialRole || "").toLowerCase();
+  return (
+    step.includes("captain") ||
+    step.includes("chairman") ||
+    step.includes("punong") ||
+    role.includes("captain") ||
+    role.includes("chairman") ||
+    role.includes("punong")
+  );
+}
+
+function mergeCaptainSignatureDetails(
+  existingDetails,
+  signatureData,
+  certStatus,
+  stepName,
+  officialRole,
+) {
+  if (
+    !shouldPersistCaptainSignature({
+      certStatus,
+      stepName,
+      officialRole,
+      signatureData,
+    })
+  ) {
+    return null;
+  }
+  let details = existingDetails;
+  if (typeof details === "string") {
+    try {
+      details = JSON.parse(details);
+    } catch {
+      details = {};
+    }
+  }
+  if (!details || typeof details !== "object") details = {};
+  return {
+    ...details,
+    captain_signature: signatureData,
+    captain_signed_at: new Date().toISOString(),
+  };
+}
 
 function mergeFinanceVerificationDetails(
   existingDetails,
@@ -21,11 +67,8 @@ function mergeFinanceVerificationDetails(
   stepName,
   employeeCode,
 ) {
-  const statusKey = String(certStatus || "").toLowerCase();
-  const stepKey = String(stepName || "").toLowerCase();
-  const statusOk =
-    statusKey === "verifying" || statusKey === "treasury";
-  const stepOk = /finance|treasury|treasurer|or prep/.test(stepKey);
+  const statusOk = String(certStatus || "").toLowerCase() === "verifying";
+  const stepOk = String(stepName || "").toLowerCase().includes("finance");
   if (!statusOk && !stepOk) return null;
   let details = existingDetails;
   if (typeof details === "string") {
@@ -46,6 +89,23 @@ function mergeFinanceVerificationDetails(
   }
   if (!signatureData && !employeeCode) return null;
   return patch;
+}
+
+function clearCaptainSignatureDetails(existingDetails) {
+  let details = existingDetails;
+  if (typeof details === "string") {
+    try {
+      details = JSON.parse(details);
+    } catch {
+      details = {};
+    }
+  }
+  if (!details || typeof details !== "object") details = {};
+  const next = { ...details };
+  delete next.captain_signature;
+  delete next.captainSignature;
+  delete next.captain_signed_at;
+  return next;
 }
 
 export default async function handler(req, res) {
@@ -92,49 +152,6 @@ export default async function handler(req, res) {
 
   console.log(`[WORKFLOW-ASSIGNMENT] Certificate found: ${cert.reference_number}, Current status: ${cert.status}, Type: ${certType}`);
 
-  const { data: currentWfConfigEarly } = await supabase
-    .from("workflow_configurations")
-    .select("workflow_config")
-    .eq("certificate_type", certType)
-    .eq("tenant_id", tenantId)
-    .maybeSingle();
-
-  const currentStepsListEarly =
-    currentWfConfigEarly?.workflow_config?.steps || [];
-  const activeStepEarly = currentStepsListEarly.find(
-    (s) => s.id.toString() === assignment.step_id.toString(),
-  );
-
-  const mutatingActions = [
-    "approve",
-    "reject",
-    "return",
-    "send_back_to_start",
-    "physical_inspection",
-  ];
-  if (mutatingActions.includes(action) && assignment.status !== "pending") {
-    return res.status(409).json({
-      success: false,
-      code: "ASSIGNMENT_ALREADY_PROCESSED",
-      message: "This workflow task was already completed.",
-    });
-  }
-
-  if (action === "approve" && activeStepEarly) {
-    const statusAligned = workflowApproveStatusAligned(
-      cert.status,
-      activeStepEarly,
-      certType || cert.certificate_type,
-    );
-    if (cert.status && !statusAligned) {
-      return res.status(409).json({
-        success: false,
-        code: "WORKFLOW_STEP_MISMATCH",
-        message: `Request is at "${cert.status}" and cannot be approved for "${assignment.step_name}".`,
-      });
-    }
-  }
-
   const closedAssignmentStatus =
     action === "approve"
       ? "approved"
@@ -175,7 +192,7 @@ export default async function handler(req, res) {
     returned: "secretary_approval",
     processing: "secretary_approval",
     secretary_approval: "captain_approval",
-    physical_inspection: "captain_approval",
+    physical_inspection: "verifying",
     verifying: "captain_approval",
     captain_approval: "ready",
     Treasury: "oic_review",
@@ -186,8 +203,6 @@ export default async function handler(req, res) {
 
   let newCertStatus = cert.status;
   let inspectionNextStep = null;
-  let effectiveCurrentStep = activeStep || null;
-  let nextWitnessAssigneeIds = [];
   if (action === "approve") {
     const isBusinessPermit = (certType || cert.certificate_type) === "business_permit";
     if (isBusinessPermit) {
@@ -198,7 +213,7 @@ export default async function handler(req, res) {
         .eq("request_id", requestId)
         .eq("tenant_id", tenantId)
         .order("created_at", { ascending: false })
-        .limit(40);
+        .limit(30);
       const target = resolveBusinessPermitApproveTarget(permitSteps, {
         status: cert.status,
         assignmentStepId: assignment.step_id,
@@ -207,9 +222,6 @@ export default async function handler(req, res) {
       if (target?.status) {
         newCertStatus = target.status;
         inspectionNextStep = target.next || null;
-        if (target.current) {
-          effectiveCurrentStep = target.current;
-        }
       }
     } else if (currentStepIdx !== -1 && currentStepsList[currentStepIdx + 1]) {
       const nextStepCandidate = currentStepsList[currentStepIdx + 1];
@@ -265,24 +277,17 @@ export default async function handler(req, res) {
     .eq("tenant_id", tenantId);
 
   // 6. Log to workflow history
-  const loggedStepId = effectiveCurrentStep?.id
-    ? String(effectiveCurrentStep.id)
-    : assignment.step_id;
-  const loggedStepName = effectiveCurrentStep?.name || assignment.step_name;
-  const loggedOfficialRole =
-    effectiveCurrentStep?.officialRole || activeStep?.officialRole || null;
-
   await supabase.from("workflow_history").insert([{
     tenant_id: tenantId,
     request_id: requestId,
     request_type: certType,
-    step_id: loggedStepId,
-    step_name: loggedStepName,
+    step_id: assignment.step_id,
+    step_name: assignment.step_name,
     action,
     performed_by: user._id,
     comments: note,
     signature_data: signatureData || null,
-    official_role: loggedOfficialRole,
+    official_role: activeStep?.officialRole || null,
     previous_status: cert.status,
     new_status: newCertStatus,
   }]);
@@ -295,8 +300,8 @@ export default async function handler(req, res) {
       cert.details,
       signatureData,
       cert.status,
-      loggedStepName,
-      loggedOfficialRole,
+      assignment.step_name,
+      activeStep?.officialRole,
     );
     const { data: performerRow } = await supabase
       .from("users")
@@ -307,7 +312,7 @@ export default async function handler(req, res) {
       mergedCaptainDetails || cert.details,
       signatureData,
       cert.status,
-      loggedStepName,
+      assignment.step_name,
       performerRow?.employee_code || null,
     );
     detailsPatch = mergedFinanceDetails || mergedCaptainDetails;
@@ -435,16 +440,6 @@ export default async function handler(req, res) {
       }
     }
 
-    const endorsingToWitness =
-      workflowStatusesMatch(newCertStatus, "witness_verification") ||
-      String(newCertStatus || "").toLowerCase().includes("witness") ||
-      String(nextStep?.name || "").toLowerCase().includes("witness") ||
-      String(nextStep?.name || "").toLowerCase().includes("witnessed") ||
-      String(nextStep?.status || "").toLowerCase().includes("witness");
-    if (endorsingToWitness && assignedNextUsers.length) {
-      nextWitnessAssigneeIds = assignedNextUsers.map(String);
-    }
-
     if (nextStep && assignedNextUsers.length) {
       console.log(`[WORKFLOW-ASSIGNMENT] Creating ${assignedNextUsers.length} assignments for step: ${nextStep.name}`);
       for (const userId of assignedNextUsers) {
@@ -549,7 +544,7 @@ export default async function handler(req, res) {
             category: notifData.category,
             reference_number: cert.reference_number,
             request_id: requestId,
-            link: notifData.link || `/requests?id=${requestId}`,
+            link: notifData.link || `/requests/${requestId}`,
             read: false,
             created_at: new Date().toISOString()
           }])
@@ -617,7 +612,7 @@ export default async function handler(req, res) {
               message: `Request ${cert.reference_number} from ${applicantName} requires your approval.`,
               type: 'info',
               category: 'assignment',
-              link: `/requests?id=${requestId}`,
+              link: `/requests/${requestId}`
             });
           }
         }
@@ -641,42 +636,6 @@ export default async function handler(req, res) {
             });
           } catch (capEmailErr) {
             console.error('❌ Captain step email notification error:', capEmailErr.message);
-          }
-        }
-
-        const certTypeKey = certType || cert.certificate_type;
-        const enteringWitnessStep =
-          workflowStatusesMatch(newCertStatus, 'witness_verification') ||
-          String(newCertStatus || '').toLowerCase().includes('witness') ||
-          (dbStatusForCert === 'processing' &&
-            certTypeKey === 'first_time_job_seeker' &&
-            nextWitnessAssigneeIds.length > 0);
-        if (enteringWitnessStep) {
-          const witnessNotifyIds = [
-            ...new Set([...userIds, ...nextWitnessAssigneeIds].filter(Boolean).map(String)),
-          ];
-          try {
-            const { notifyWitnessAssignmentStep } = await import(
-              '@/lib/requestNotificationHelper'
-            );
-            const witnessResult = await notifyWitnessAssignmentStep({
-              supabase,
-              tenantId,
-              requestId,
-              referenceNumber: cert.reference_number,
-              certificateType: certTypeKey,
-              applicantName,
-              comments: note,
-              witnessUserIds: witnessNotifyIds,
-            });
-            console.log(
-              `[WORKFLOW-ASSIGNMENT] Witness email: ref=${cert.reference_number} sent=${witnessResult.emailsSent} skipped=${witnessResult.skipped} reason=${witnessResult.reason || ""}`,
-            );
-          } catch (witnessEmailErr) {
-            console.error(
-              '❌ Witness step email notification error:',
-              witnessEmailErr.message,
-            );
           }
         }
       }
@@ -791,7 +750,7 @@ export default async function handler(req, res) {
               message: `Request ${cert.reference_number} from ${applicantName} has been sent back for review.`,
               type: 'info',
               category: 'assignment',
-              link: `/requests?id=${requestId}`,
+              link: `/requests/${requestId}`
             });
           }
         }

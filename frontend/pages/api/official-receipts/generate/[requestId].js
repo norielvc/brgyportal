@@ -144,8 +144,46 @@ async function persistOrAssignment({
   };
 }
 
+async function clearOrAssignment({ request, requestId, tenantId }) {
+  let delQuery = supabase
+    .from("official_receipts")
+    .delete()
+    .eq("request_id", requestId);
+  if (tenantId) delQuery = delQuery.eq("tenant_id", tenantId);
+  let { error: delErr } = await delQuery;
+  if (delErr && tenantId && /tenant_id/i.test(delErr.message || "")) {
+    ({ error: delErr } = await supabase
+      .from("official_receipts")
+      .delete()
+      .eq("request_id", requestId));
+  }
+  if (delErr) {
+    return { ok: false, message: delErr.message };
+  }
+
+  const details = { ...parseBusinessDetails(request) };
+  delete details.or_number;
+  delete details.or_amount;
+  delete details.bc_control_number;
+  delete details.or_html;
+
+  const { error: detailsError } = await supabase
+    .from("certificate_requests")
+    .update({
+      details,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", requestId)
+    .eq("tenant_id", tenantId);
+
+  if (detailsError) {
+    return { ok: false, message: detailsError.message };
+  }
+  return { ok: true };
+}
+
 export default async function handler(req, res) {
-  if (req.method !== "POST") {
+  if (req.method !== "POST" && req.method !== "DELETE") {
     return res
       .status(405)
       .json({ success: false, message: "Method not allowed" });
@@ -198,6 +236,25 @@ export default async function handler(req, res) {
         success: false,
         message:
           "Official Receipt can be assigned during Finance Team review, Business Permit Preparation, or legacy Treasury step.",
+      });
+    }
+
+    const isClearRequest =
+      req.method === "DELETE" ||
+      req.body?.clear === true ||
+      (!manualOrNumber &&
+        (amountRaw === undefined || amountRaw === null || String(amountRaw).trim() === "") &&
+        !controlNumber);
+
+    if (isClearRequest) {
+      const clearResult = await clearOrAssignment({ request, requestId, tenantId });
+      if (!clearResult.ok) {
+        return res.status(500).json({ success: false, message: clearResult.message });
+      }
+      return res.json({
+        success: true,
+        cleared: true,
+        message: "Official Receipt details cleared",
       });
     }
 
