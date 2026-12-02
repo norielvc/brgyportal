@@ -136,6 +136,39 @@ export default async function handler(req, res) {
   if (fetchErr || !assignment)
     return res.status(404).json({ success: false, message: "Assignment not found" });
 
+  // Prevent double-clicks or stale retries from advancing subsequent steps
+  if (String(assignment.status || "").toLowerCase() !== "pending") {
+    return res.status(409).json({
+      success: false,
+      code: "ASSIGNMENT_ALREADY_PROCESSED",
+      message: "This workflow step has already been processed.",
+    });
+  }
+
+  // Verify user is assigned to this step (unless Admin / Superadmin)
+  const actorId = user._id || user.id;
+  const actorRole = String(user.role || "").toLowerCase();
+  const isAdminActor = ["admin", "superadmin", "super_admin"].includes(actorRole);
+  if (!isAdminActor && actorId && String(assignment.assigned_user_id) !== String(actorId)) {
+    const { data: userStepAssign } = await supabase
+      .from("workflow_assignments")
+      .select("id")
+      .eq("request_id", assignment.request_id)
+      .eq("tenant_id", tenantId)
+      .eq("step_id", assignment.step_id)
+      .eq("assigned_user_id", actorId)
+      .eq("status", "pending")
+      .limit(1)
+      .maybeSingle();
+
+    if (!userStepAssign) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not assigned to act on this workflow step.",
+      });
+    }
+  }
+
   const requestId = assignment.request_id;
   const certType = assignment.request_type;
 

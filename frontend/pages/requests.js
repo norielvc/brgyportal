@@ -1642,12 +1642,15 @@ export default function RequestsPage() {
     return currentStatus;
   };
 
+  const submitActionLockRef = useRef(false);
+
   const submitAction = async (
     signatureData = null,
     overrideRequest = null,
     overrideAction = null,
     overrideComment = null,
   ) => {
+    if (submitActionLockRef.current) return;
     const req = overrideRequest || selectedRequest;
     const act = overrideAction || actionType;
     console.log("[SUBMIT-ACTION] Triggered:", {
@@ -1660,6 +1663,7 @@ export default function RequestsPage() {
       return;
     }
 
+    submitActionLockRef.current = true;
     setProcessing(true);
     try {
       const token = getAuthToken();
@@ -1967,6 +1971,7 @@ export default function RequestsPage() {
       console.error("Error:", error);
       alert("Failed to process action");
     } finally {
+      submitActionLockRef.current = false;
       setProcessing(false);
     }
   };
