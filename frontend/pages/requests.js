@@ -9573,8 +9573,12 @@ function CertificatePreviewModal({
     return false;
   }, [previewRequest, request, history, isBusinessPermitRequest, businessPreviewTab]);
 
+  const canPrintOrDownloadPreview =
+    isChairmanApproved ||
+    (isBusinessPermitRequest && businessPreviewTab === "inspection");
+
   const handlePrintPDF = async () => {
-    if (!isChairmanApproved) {
+    if (!canPrintOrDownloadPreview) {
       toast.error("Cannot print until approved by the Barangay Chairman.");
       return;
     }
@@ -9627,7 +9631,7 @@ function CertificatePreviewModal({
   };
 
   const handleDownloadPDF = async () => {
-    if (!isChairmanApproved) {
+    if (!canPrintOrDownloadPreview) {
       toast.error("Cannot download until approved by the Barangay Chairman.");
       return;
     }
