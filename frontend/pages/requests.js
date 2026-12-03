@@ -4349,15 +4349,29 @@ function RequestDetailsModal({
             resident_since_year: null,
           }),
       };
-    } else if (request.certificate_type === "business_closure") {
+    } else if (
+      request.certificate_type === "business_closure" ||
+      request.certificate_type === "business_permit"
+    ) {
       const prevDetails = parseRequestDetails(request);
       payload.details = {
         ...prevDetails,
+        ...(request.certificate_type === "business_permit"
+          ? {
+              ownerFullName: String(combinedName || "").trim().toUpperCase(),
+              ownerAddress: String(sanitized.address || "").trim().toUpperCase(),
+              contactNumber: String(sanitized.contact_number || "").trim(),
+            }
+          : {}),
         businessName: String(businessNameFromForm || "").trim().toUpperCase(),
         natureOfBusiness: String(natureOfBusinessFromForm || "").trim().toUpperCase(),
         businessAddress: String(businessAddressFromForm || "").trim().toUpperCase(),
-        closureDate: closureDateFromForm || null,
-        closureReason: String(closureReasonFromForm || "").trim(),
+        ...(request.certificate_type === "business_closure"
+          ? {
+              closureDate: closureDateFromForm || null,
+              closureReason: String(closureReasonFromForm || "").trim(),
+            }
+          : {}),
       };
     }
 
@@ -11725,9 +11739,9 @@ function ClearancePreviewForRequests({
                           className="border border-black p-1.5 font-bold"
                           colSpan="2"
                         >
-                          {request.ownerFullName ||
-                            additionalDetails.ownerFullName ||
-                            formData.fullName}
+                          {formData.fullName ||
+                            request.ownerFullName ||
+                            additionalDetails.ownerFullName}
                         </td>
                       </tr>
                       <tr>
@@ -11738,9 +11752,9 @@ function ClearancePreviewForRequests({
                           className="border border-black p-1.5 font-bold"
                           colSpan="2"
                         >
-                          {request.ownerAddress ||
-                            additionalDetails.ownerAddress ||
-                            stripProvinceOf(formData.address)}
+                          {stripProvinceOf(formData.address) ||
+                            request.ownerAddress ||
+                            additionalDetails.ownerAddress}
                         </td>
                       </tr>
                       <tr>
@@ -11792,13 +11806,13 @@ function ClearancePreviewForRequests({
                         >
                           {request.contactPerson ||
                             additionalDetails.contactPerson ||
+                            formData.fullName ||
                             request.ownerFullName ||
-                            additionalDetails.ownerFullName ||
-                            formData.fullName}{" "}
+                            additionalDetails.ownerFullName}{" "}
                           /{" "}
-                          {request.contactNumber ||
+                          {request.contact_number ||
+                            request.contactNumber ||
                             additionalDetails.contactNumber ||
-                            request.contact_number ||
                             ""}
                         </td>
                       </tr>
