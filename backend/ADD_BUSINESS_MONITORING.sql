@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS public.businesses (
   tenant_id TEXT NOT NULL,
   resident_id UUID REFERENCES public.residents(id) ON DELETE SET NULL,
   source_request_id UUID,
+  business_number TEXT,
   reference_number TEXT,
   business_name TEXT NOT NULL,
   business_type TEXT,
@@ -18,6 +19,28 @@ CREATE TABLE IF NOT EXISTS public.businesses (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.businesses
+  ADD COLUMN IF NOT EXISTS business_number TEXT;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_businesses_tenant_business_number
+  ON public.businesses (tenant_id, business_number)
+  WHERE business_number IS NOT NULL;
+
+-- Backfill Business IDs (BIZ-YYYY-NNNNN) for any existing businesses missing one
+WITH numbered AS (
+  SELECT
+    id,
+    tenant_id,
+    EXTRACT(YEAR FROM COALESCE(created_at, NOW()))::INT AS yr,
+    ROW_NUMBER() OVER (PARTITION BY tenant_id ORDER BY created_at ASC, id ASC) AS seq
+  FROM public.businesses
+  WHERE business_number IS NULL
+)
+UPDATE public.businesses b
+SET business_number = 'BIZ-' || n.yr || '-' || LPAD(n.seq::TEXT, 5, '0')
+FROM numbered n
+WHERE b.id = n.id;
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_businesses_tenant_source_request
   ON public.businesses (tenant_id, source_request_id)

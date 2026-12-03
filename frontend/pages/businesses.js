@@ -14,6 +14,7 @@ import {
   FileText,
   Edit,
   Calendar,
+  Upload,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import Layout from "@/components/Layout/Layout";
@@ -36,6 +37,84 @@ function formatDateMmDdYyyy(raw) {
   const m = String(raw).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (m) return `${m[2]}/${m[3]}/${m[1]}`;
   return String(raw);
+}
+
+function parseCsvRows(text) {
+  const rows = [];
+  let row = [];
+  let field = "";
+  let inQuotes = false;
+  const s = String(text || "").replace(/^\uFEFF/, "");
+
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (s[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row.push(field.trim());
+      field = "";
+    } else if (ch === "\r" || ch === "\n") {
+      if (ch === "\r" && s[i + 1] === "\n") i++;
+      row.push(field.trim());
+      if (row.some((cell) => cell !== "")) rows.push(row);
+      row = [];
+      field = "";
+    } else {
+      field += ch;
+    }
+  }
+  row.push(field.trim());
+  if (row.some((cell) => cell !== "")) rows.push(row);
+  return rows;
+}
+
+function mapCsvToBusinesses(text) {
+  const rows = parseCsvRows(text);
+  if (rows.length < 2) return [];
+
+  const norm = (h) => String(h || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_");
+  const headers = rows[0].map(norm);
+
+  const findIdx = (...candidates) => {
+    for (const c of candidates) {
+      const idx = headers.indexOf(c);
+      if (idx !== -1) return idx;
+    }
+    return -1;
+  };
+
+  const idxRef = findIdx("reference_no", "reference_number", "ref_no");
+  const idxName = findIdx("business_name", "name");
+  const idxType = findIdx("nature_of_business", "business_type", "type");
+  const idxOwner = findIdx("owner_name", "owner");
+  const idxContact = findIdx("contact", "contact_number", "phone");
+  const idxAddress = findIdx("address", "business_address");
+  const idxStatus = findIdx("business_status", "status");
+  const idxPermitStatus = findIdx("permit_status");
+
+  if (idxName === -1) return null;
+
+  return rows.slice(1).map((cols) => ({
+    reference_number: idxRef !== -1 ? cols[idxRef] || "" : "",
+    business_name: cols[idxName] || "",
+    business_type: idxType !== -1 ? cols[idxType] || "" : "",
+    owner_name: idxOwner !== -1 ? cols[idxOwner] || "" : "",
+    contact_number: idxContact !== -1 ? cols[idxContact] || "" : "",
+    business_address: idxAddress !== -1 ? cols[idxAddress] || "" : "",
+    status: idxStatus !== -1 ? cols[idxStatus] || "ACTIVE" : "ACTIVE",
+    permit_status: idxPermitStatus !== -1 ? cols[idxPermitStatus] || "MANUAL" : "MANUAL",
+  }));
 }
 
 function emptyBusinessForm() {
@@ -96,6 +175,12 @@ export default function BusinessesPage() {
   const [payingFine, setPayingFine] = useState(null);
   const [orNumber, setOrNumber] = useState("");
   const [markingPaid, setMarkingPaid] = useState(false);
+
+  // Bulk Upload CSV Modal
+  const [showBulkModal, setShowBulkModal] = useState(false);
+  const [bulkRows, setBulkRows] = useState([]);
+  const [bulkFileName, setBulkFileName] = useState("");
+  const [uploadingBulk, setUploadingBulk] = useState(false);
 
   useEffect(() => {
     setCurrentUser(getUserData());
@@ -414,6 +499,7 @@ export default function BusinessesPage() {
         return false;
       if (!q) return true;
       return (
+        String(b.business_number || "").toLowerCase().includes(q) ||
         String(b.business_name || "").toLowerCase().includes(q) ||
         String(b.owner_name || "").toLowerCase().includes(q) ||
         String(b.business_type || "").toLowerCase().includes(q) ||
@@ -448,6 +534,7 @@ export default function BusinessesPage() {
 
   const exportCsv = () => {
     const headers = [
+      "Business ID",
       "Reference No.",
       "Business Name",
       "Nature of Business",
@@ -466,6 +553,7 @@ export default function BusinessesPage() {
     filteredBusinesses.forEach((b) => {
       lines.push(
         [
+          b.business_number || "",
           b.reference_number || "MANUAL",
           b.business_name || "",
           b.business_type || "",
@@ -490,6 +578,91 @@ export default function BusinessesPage() {
     a.download = `business-monitoring-${new Date().toISOString().split("T")[0]}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const downloadCsvTemplate = () => {
+    const headers = [
+      "Reference No.",
+      "Business Name",
+      "Nature of Business",
+      "Owner Name",
+      "Contact",
+      "Address",
+      "Business Status",
+      "Permit Status",
+    ];
+    const sample = [
+      "MANUAL",
+      "SAMPLE SARI-SARI STORE",
+      "SARI-SARI STORE",
+      "JUAN DELA CRUZ",
+      "09171234567",
+      "PUROK 1, IBA O' ESTE, CALUMPIT, BULACAN",
+      "ACTIVE",
+      "MANUAL",
+    ];
+    const escapeCsv = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const csv = [headers.join(","), sample.map(escapeCsv).join(",")].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "business-registration-template.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleBulkFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBulkFileName(file.name);
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const parsed = mapCsvToBusinesses(ev.target?.result || "");
+      if (parsed === null) {
+        toast.error('CSV must include a "Business Name" column');
+        setBulkRows([]);
+        return;
+      }
+      const valid = parsed.filter((r) => String(r.business_name || "").trim());
+      if (valid.length === 0) {
+        toast.error("No valid business rows found in CSV");
+      }
+      setBulkRows(valid);
+    };
+    reader.readAsText(file);
+  };
+
+  const handleBulkUpload = async () => {
+    if (bulkRows.length === 0 || uploadingBulk) return;
+    setUploadingBulk(true);
+    try {
+      const token = getAuthToken();
+      const res = await fetch("/api/businesses/bulk", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+          "x-tenant-id": currentUser?.tenant_id || "ibaoeste",
+        },
+        body: JSON.stringify({ businesses: bulkRows }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        toast.error(data.message || "Bulk upload failed");
+        return;
+      }
+      toast.success(data.message || `Uploaded ${data.inserted} businesses`);
+      setShowBulkModal(false);
+      setBulkRows([]);
+      setBulkFileName("");
+      await fetchBusinesses(false);
+    } catch (err) {
+      console.error("Bulk upload error:", err);
+      toast.error("Failed to bulk upload businesses");
+    } finally {
+      setUploadingBulk(false);
+    }
   };
 
   return (
@@ -619,6 +792,18 @@ export default function BusinessesPage() {
             </button>
             <button
               type="button"
+              onClick={() => {
+                setBulkRows([]);
+                setBulkFileName("");
+                setShowBulkModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-600 bg-white hover:bg-emerald-50 text-emerald-700 text-xs font-bold"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Bulk Upload</span>
+            </button>
+            <button
+              type="button"
               onClick={openCreateBizModal}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
             >
@@ -634,6 +819,7 @@ export default function BusinessesPage() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500">
+                  <th className="px-3 py-2.5">Business ID</th>
                   <th className="px-3 py-2.5">Business Name &amp; Type</th>
                   <th className="px-3 py-2.5">Owner &amp; Address</th>
                   <th className="px-3 py-2.5">Permit Ref / Status</th>
@@ -646,13 +832,13 @@ export default function BusinessesPage() {
               <tbody className="divide-y divide-slate-100 text-xs">
                 {loading ? (
                   <tr>
-                    <td colSpan={7} className="px-3 py-8 text-center text-slate-400">
+                    <td colSpan={8} className="px-3 py-8 text-center text-slate-400">
                       Loading businesses…
                     </td>
                   </tr>
                 ) : paginatedBusinesses.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-3 py-8 text-center text-slate-400">
+                    <td colSpan={8} className="px-3 py-8 text-center text-slate-400">
                       No businesses found.
                     </td>
                   </tr>
@@ -663,6 +849,11 @@ export default function BusinessesPage() {
                       onClick={() => openBusinessModal(biz, "details")}
                       className="hover:bg-slate-50/80 cursor-pointer"
                     >
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <span className="font-mono text-[11px] font-bold text-[#0F2A4A] bg-slate-100 px-2 py-0.5 rounded">
+                          {biz.business_number || "—"}
+                        </span>
+                      </td>
                       <td className="px-3 py-2.5">
                         <p className="font-bold text-slate-900 uppercase">
                           {biz.business_name}
@@ -1347,6 +1538,93 @@ export default function BusinessesPage() {
                 </button>
               </div>
             </form>
+      </Modal>
+
+      {/* Bulk Upload Businesses Side-Slide */}
+      <Modal
+        isOpen={showBulkModal}
+        onClose={() => setShowBulkModal(false)}
+        title="Bulk Upload Businesses (CSV)"
+        size="md"
+        presentation="side-slide"
+      >
+        <div className="space-y-4">
+          <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
+            <p className="text-xs font-bold text-slate-800 uppercase">
+              Uses Existing Export CSV Format
+            </p>
+            <p className="text-[11px] text-slate-600 leading-relaxed">
+              Columns: <span className="font-mono font-semibold">Reference No., Business Name, Nature of Business, Owner Name, Contact, Address, Business Status, Permit Status</span>. Duplicate businesses are skipped automatically.
+            </p>
+            <button
+              type="button"
+              onClick={downloadCsvTemplate}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download Sample CSV</span>
+            </button>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1.5">
+              Select CSV File *
+            </label>
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              onChange={handleBulkFileChange}
+              className="w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 border border-slate-200 rounded-xl p-1.5 bg-white"
+            />
+            {bulkFileName && (
+              <p className="text-[11px] text-slate-500 mt-1">
+                Selected: <span className="font-semibold">{bulkFileName}</span> ({bulkRows.length} valid row{bulkRows.length === 1 ? "" : "s"})
+              </p>
+            )}
+          </div>
+
+          {bulkRows.length > 0 && (
+            <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-600">
+                Preview ({bulkRows.length} rows)
+              </div>
+              <div className="max-h-64 overflow-y-auto divide-y divide-slate-100">
+                {bulkRows.slice(0, 50).map((r, idx) => (
+                  <div key={idx} className="px-3 py-2 text-xs">
+                    <p className="font-bold text-slate-900 uppercase">{r.business_name}</p>
+                    <p className="text-[10px] text-slate-500 uppercase">
+                      {r.business_type || "—"} · {r.owner_name || "—"} · {r.status || "ACTIVE"}
+                    </p>
+                  </div>
+                ))}
+                {bulkRows.length > 50 && (
+                  <p className="px-3 py-2 text-[11px] text-slate-400 text-center">
+                    +{bulkRows.length - 50} more rows…
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="pt-2 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowBulkModal(false)}
+              className="px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={bulkRows.length === 0 || uploadingBulk}
+              onClick={() => void handleBulkUpload()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>{uploadingBulk ? "Uploading…" : `Upload ${bulkRows.length || ""} Businesses`}</span>
+            </button>
+          </div>
+        </div>
       </Modal>
     </>
   );

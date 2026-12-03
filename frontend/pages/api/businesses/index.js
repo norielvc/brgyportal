@@ -1,6 +1,9 @@
 import { authenticateToken } from "../../../src/lib/api-auth";
 import { supabase } from "../../../lib/supabase";
-import { syncBusinessesFromCertificates } from "../../../src/lib/businessSync";
+import {
+  allocateBusinessNumbers,
+  syncBusinessesFromCertificates,
+} from "../../../src/lib/businessSync";
 
 const UPPERCASE_FIELDS = [
   "business_name",
@@ -138,9 +141,12 @@ export default async function handler(req, res) {
           .json({ success: false, message: "Business name is required" });
       }
 
+      const [generatedBizNum] = await allocateBusinessNumbers(supabase, tenantId, 1);
+
       const insertRow = {
         tenant_id: tenantId,
         resident_id: req.body?.resident_id || null,
+        ...(generatedBizNum ? { business_number: generatedBizNum } : {}),
         business_name: sanitized.business_name,
         business_type: sanitized.business_type ?? null,
         owner_name: sanitized.owner_name ?? null,
