@@ -12,8 +12,8 @@ export function emptyPendingCase() {
 }
 
 function dashToEmpty(value) {
-  const v = String(value ?? "").trim();
-  return v === DASH ? "" : v;
+  const s = String(value ?? "");
+  return s.trim() === DASH || !s.trim() ? "" : s;
 }
 
 function emptyToDash(value) {
@@ -29,7 +29,9 @@ export function parseCaseRecordHistory(history) {
     .filter(Boolean);
 
   return lines.map((line) => {
-    const parts = line.split(/\s*\|\s*/).map((p) => dashToEmpty(p));
+    const parts = line.includes(" | ")
+      ? line.split(" | ").map((p) => dashToEmpty(p))
+      : line.split(/\s*\|\s*/).map((p) => dashToEmpty(p.trim()));
 
     if (parts.length >= 5) {
       return {
@@ -96,13 +98,16 @@ export function serializeCaseRecordHistory(cases) {
     .map((row, index) => {
       const sn = String(index + 1);
       const caseNo = String(row.caseNo || "").trim();
-      const description = String(row.description || "").trim();
+      const rawDescription = String(row.description || "")
+        .replace(/[\r\n|]+/g, " ")
+        .toUpperCase();
+      const description = rawDescription.trim() ? rawDescription : DASH;
       const dateRecorded = String(row.dateRecorded || "").trim();
       const status = normalizeCaseStatus(row.status);
       return [
         emptyToDash(sn),
         emptyToDash(caseNo),
-        emptyToDash(description),
+        description,
         emptyToDash(dateRecorded),
         status,
       ].join(" | ");

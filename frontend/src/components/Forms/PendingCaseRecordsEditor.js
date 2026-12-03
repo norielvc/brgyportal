@@ -555,12 +555,12 @@ export default function PendingCaseRecordsEditor({
                 </label>
                 <textarea
                   rows={2}
-                  className={`${inputClass} min-h-[2.5rem] resize-y`}
-                  placeholder="Hal. uri ng kaso, blotter, lugar, at iba pang detalye"
+                  className={`${inputClassUpper} min-h-[2.5rem] resize-y`}
+                  placeholder="HAL. URI NG KASO, BLOTTER, LUGAR, AT IBA PANG DETALYE"
                   value={row.description}
                   disabled={disabled}
                   onChange={(e) =>
-                    updateRow(index, { description: e.target.value })
+                    updateRow(index, { description: e.target.value.toUpperCase() })
                   }
                 />
               </div>
