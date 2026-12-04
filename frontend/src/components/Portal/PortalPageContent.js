@@ -331,6 +331,8 @@ export default function PortalPageContent({ initialTenantId }) {
     address: "",
   });
   const [chatStarted, setChatStarted] = useState(false);
+  const kapchatSessionStartRef = useRef(null);
+  const kapchatSessionTokenRef = useRef(null);
   const [kapchatResidentError, setKapchatResidentError] = useState(false);
   const [isKapchatResidentModalOpen, setIsKapchatResidentModalOpen] = useState(false);
   const [showKapchatResetConfirm, setShowKapchatResetConfirm] = useState(false);
@@ -1081,10 +1083,10 @@ export default function PortalPageContent({ initialTenantId }) {
       const savedUser = localStorage.getItem("brgy_kapchat_user");
       if (savedUser) {
         const parsed = JSON.parse(savedUser);
-        if (parsed?.name && parsed?.contact && parsed?.residentId) {
+        if (parsed?.name && parsed?.residentId) {
           setChatUserInfo({
             name: parsed.name,
-            contact: parsed.contact,
+            contact: "",
             residentId: parsed.residentId,
             address: parsed.address || "",
           });
@@ -1110,7 +1112,8 @@ export default function PortalPageContent({ initialTenantId }) {
     residentName = chatUserInfo.name,
   ) => {
     const contactToQuery = contactNum || chatUserInfo.contact;
-    if (!contactToQuery || !residentId) return;
+    const sessionStart = kapchatSessionStartRef.current;
+    if (!contactToQuery || !residentId || !sessionStart) return;
 
     if (!isSilent) setIsChatSyncing(true);
     try {
@@ -1119,14 +1122,17 @@ export default function PortalPageContent({ initialTenantId }) {
           ? chatMessages.reduce((max, m) => {
               const t = m.created_at ? new Date(m.created_at).toISOString() : "";
               return t && (!max || t > max) ? t : max;
-            }, null)
-          : null;
+            }, sessionStart)
+          : sessionStart;
 
       const res = await kapchatAPI.getMessages({
         contact: contactToQuery,
         resident_id: residentId,
         resident_name: residentName,
-        ...(sinceIso ? { since: sinceIso } : {}),
+        since: sinceIso,
+        ...(kapchatSessionTokenRef.current
+          ? { session_token: kapchatSessionTokenRef.current }
+          : {}),
       });
       if (res?.messages) {
         const thread = filterKapchatMessagesForResident(
@@ -1252,17 +1258,20 @@ export default function PortalPageContent({ initialTenantId }) {
       };
       setChatUserInfo(cleanInfo);
       setKapchatResidentError(false);
+      kapchatSessionStartRef.current = new Date().toISOString();
+      const newSessionToken =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+      kapchatSessionTokenRef.current = newSessionToken;
+      try {
+        sessionStorage.setItem("brgy_kapchat_session_token", newSessionToken);
+      } catch (err) {}
       setChatStarted(true);
       try {
         localStorage.setItem("brgy_kapchat_user", JSON.stringify(cleanInfo));
       } catch (err) {}
       setChatMessages([]);
-      fetchLiveKapChatMessages(
-        cleanInfo.contact,
-        false,
-        cleanInfo.residentId,
-        cleanInfo.name,
-      );
     }
   };
 
@@ -1277,6 +1286,11 @@ export default function PortalPageContent({ initialTenantId }) {
     } catch (err) {}
     setChatUserInfo({ name: "", contact: "", residentId: null, address: "" });
     setKapchatResidentError(false);
+    kapchatSessionStartRef.current = null;
+    kapchatSessionTokenRef.current = null;
+    try {
+      sessionStorage.removeItem("brgy_kapchat_session_token");
+    } catch (err) {}
     setChatMessages([]);
     setChatStarted(false);
     setShowKapchatResetConfirm(false);
@@ -1322,6 +1336,9 @@ export default function PortalPageContent({ initialTenantId }) {
         resident_id: chatUserInfo.residentId,
         message: messageText,
         is_admin: false,
+        ...(kapchatSessionTokenRef.current
+          ? { session_token: kapchatSessionTokenRef.current }
+          : {}),
       });
       // Re-fetch to sync DB timestamp & state
       await fetchLiveKapChatMessages(
@@ -5449,7 +5466,6 @@ export default function PortalPageContent({ initialTenantId }) {
                   <span className="truncate min-w-0">
                     {p.kapchatChattingAs}{" "}
                     <span className="font-semibold text-slate-900">{chatUserInfo.name}</span>
-                    <span className="text-slate-400 font-mono text-[10px] ml-1">{chatUserInfo.contact}</span>
                   </span>
                   <button
                     type="button"

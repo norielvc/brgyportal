@@ -1,4 +1,6 @@
+import jwt from "jsonwebtoken";
 import { supabase, isSupabaseServerConfigured } from "../../lib/supabase";
+import { getJwtSecret } from "../../lib/jwtSecret";
 import { filterKapchatMessagesForResident } from "../../src/lib/kapchatThread";
 import { isKapchatOpenForResidents } from "../../src/lib/kapchatSchedule";
 
@@ -29,8 +31,16 @@ export default async function handler(req, res) {
 
   try {
     if (req.method === "POST") {
-      const { name, sender_name, contact, message, is_admin, status, resident_id } =
-        req.body;
+      const {
+        name,
+        sender_name,
+        contact,
+        message,
+        is_admin,
+        status,
+        resident_id,
+        session_token,
+      } = req.body;
 
       if (!message || !message.trim()) {
         return res.status(400).json({
@@ -111,14 +121,55 @@ export default async function handler(req, res) {
         insertRow.resident_id = adminResidentId;
       }
 
+      const cleanSessionToken =
+        typeof session_token === "string" && session_token.trim()
+          ? session_token.trim().slice(0, 128)
+          : null;
+
+      if (!isAdminMsg && cleanSessionToken) {
+        insertRow.session_token = cleanSessionToken;
+      } else if (isAdminMsg && sContact) {
+        try {
+          const { data: latestUserMsg } = await supabase
+            .from("kapchat_messages")
+            .select("session_token")
+            .eq("tenant_id", tenantId)
+            .eq("contact", sContact)
+            .eq("is_admin", false)
+            .not("session_token", "is", null)
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (latestUserMsg?.session_token) {
+            insertRow.session_token = latestUserMsg.session_token;
+          }
+        } catch {
+          /* ignore if session_token column not yet migrated */
+        }
+      }
+
       let { data, error } = await supabase
         .from("kapchat_messages")
         .insert([insertRow])
         .select()
         .single();
 
+      if (
+        error &&
+        insertRow.session_token &&
+        /session_token/i.test(error.message || "")
+      ) {
+        const { session_token: _dropTok, ...withoutToken } = insertRow;
+        ({ data, error } = await supabase
+          .from("kapchat_messages")
+          .insert([withoutToken])
+          .select()
+          .single());
+      }
+
       if (error && insertRow.resident_id && /resident_id/i.test(error.message || "")) {
-        const { resident_id: _drop, ...withoutResident } = insertRow;
+        const { resident_id: _drop, session_token: _dropTok, ...withoutResident } =
+          insertRow;
         ({ data, error } = await supabase
           .from("kapchat_messages")
           .insert([withoutResident])
@@ -246,12 +297,51 @@ export default async function handler(req, res) {
     }
 
     if (req.method === "GET") {
-      const { status, contact, order, resident_id, since, limit: limitParam } =
-        req.query;
+      const {
+        status,
+        contact,
+        order,
+        resident_id,
+        since,
+        session_token,
+        limit: limitParam,
+      } = req.query;
+
+      let isAuthenticatedStaff = false;
+      try {
+        const authHeader = req.headers["authorization"];
+        const token = authHeader && authHeader.split(" ")[1];
+        const secret = token ? getJwtSecret() : null;
+        if (token && secret && jwt.verify(token, secret)) {
+          isAuthenticatedStaff = true;
+        }
+      } catch {
+        isAuthenticatedStaff = false;
+      }
+
+      // Public portal callers must never view historical KapChat threads
+      let effectiveSince = since;
+      const cleanPublicToken =
+        !isAuthenticatedStaff && typeof session_token === "string"
+          ? session_token.trim().slice(0, 128)
+          : "";
+      if (!isAuthenticatedStaff) {
+        if (!contact || !resident_id || !since || !cleanPublicToken) {
+          return res.json({ success: true, messages: [], totalItems: 0 });
+        }
+        const parsedSince = new Date(String(since));
+        const minAllowedSince = Date.now() - 12 * 60 * 60 * 1000;
+        if (
+          Number.isNaN(parsedSince.getTime()) ||
+          parsedSince.getTime() < minAllowedSince
+        ) {
+          effectiveSince = new Date(minAllowedSince).toISOString();
+        }
+      }
 
       const isAsc = order === "asc" || Boolean(contact);
 
-      const buildListQuery = (columns) => {
+      const buildListQuery = (columns, includeSessionFilter = true) => {
         let q = supabase
           .from("kapchat_messages")
           .select(columns, { count: "exact" })
@@ -262,12 +352,16 @@ export default async function handler(req, res) {
           q = q.eq("contact", contact.trim());
         }
 
+        if (includeSessionFilter && cleanPublicToken) {
+          q = q.eq("session_token", cleanPublicToken);
+        }
+
         if (status) {
           q = q.eq("status", status);
         }
 
-        if (since) {
-          const sinceDate = new Date(String(since));
+        if (effectiveSince) {
+          const sinceDate = new Date(String(effectiveSince));
           if (!Number.isNaN(sinceDate.getTime())) {
             q = q.gt("created_at", sinceDate.toISOString());
           }
@@ -284,10 +378,25 @@ export default async function handler(req, res) {
 
       let { data, error, count } = await buildListQuery(
         KAPCHAT_SELECT_WITH_RESIDENT,
+        true,
       );
 
+      if (
+        error &&
+        /session_token/i.test(error.message || "") &&
+        /does not exist|column/i.test(error.message || "")
+      ) {
+        ({ data, error, count } = await buildListQuery(
+          KAPCHAT_SELECT_WITH_RESIDENT,
+          false,
+        ));
+      }
+
       if (error && isMissingKapchatResidentIdColumn(error)) {
-        ({ data, error, count } = await buildListQuery(KAPCHAT_SELECT_LEGACY));
+        ({ data, error, count } = await buildListQuery(
+          KAPCHAT_SELECT_LEGACY,
+          false,
+        ));
         if (data) {
           data = data.map((row) => ({ ...row, resident_id: null }));
         }
