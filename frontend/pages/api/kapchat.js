@@ -252,38 +252,6 @@ export default async function handler(req, res) {
               ]);
             }
           }
-
-          // 2. Resident confirmation email (if resident has an email)
-          const { isValidEmail } = await import("../../src/lib/sendTransactionalEmail");
-          let residentEmail = null;
-          if (isValidEmail(sContact)) {
-            residentEmail = sContact.trim();
-          } else if (isValidEmail(req.body?.email)) {
-            residentEmail = req.body.email.trim();
-          } else if (resident_id) {
-            const { data: resData } = await supabase
-              .from("residents")
-              .select("email")
-              .eq("id", resident_id)
-              .maybeSingle();
-            if (isValidEmail(resData?.email)) {
-              residentEmail = resData.email.trim();
-            }
-          }
-
-          if (emailEnabled && residentEmail && !seenEmails.has(residentEmail.toLowerCase())) {
-            seenEmails.add(residentEmail.toLowerCase());
-            await sendKapchatNotification({
-              recipientEmail: residentEmail,
-              recipientName: sName,
-              senderName: sName,
-              contactNumber: sContact || "",
-              message: message.trim(),
-              tenantId,
-              isResidentConfirmation: true,
-            });
-            console.log(`📧 KapChat confirmation sent to resident ${residentEmail}`);
-          }
         } catch (notifyErr) {
           console.error("❌ KapChat notification error:", notifyErr.message);
         }

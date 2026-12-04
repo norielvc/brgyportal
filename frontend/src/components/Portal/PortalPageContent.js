@@ -1156,7 +1156,8 @@ export default function PortalPageContent({ initialTenantId }) {
           }));
         if (sinceIso && mapped.length > 0) {
           setChatMessages((prev) => {
-            const map = new Map(prev.map((m) => [m.id, m]));
+            const settled = prev.filter((m) => !String(m.id).startsWith("temp-"));
+            const map = new Map(settled.map((m) => [m.id, m]));
             mapped.forEach((m) => map.set(m.id, m));
             return [...map.values()].sort(
               (a, b) => new Date(a.created_at) - new Date(b.created_at),
@@ -1299,6 +1300,7 @@ export default function PortalPageContent({ initialTenantId }) {
   // KapChat — Send message
   const handleChatSend = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
+    if (chatSending) return;
     const messageText = chatInput.trim();
     if (!messageText) return;
 
