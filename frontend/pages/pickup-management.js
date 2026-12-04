@@ -3,6 +3,7 @@ import { useRouter } from 'next/router';
 import dynamic from 'next/dynamic';
 import { toast } from 'react-hot-toast';
 import Layout from '@/components/Layout/Layout';
+import Pagination from '@/components/UI/Pagination';
 import {
   ftjsQueryToPreviewTab,
   businessPermitQueryToPreviewTab,
@@ -430,6 +431,22 @@ export default function PickupManagementPage() {
     return matchesSearch && matchesStatus && matchesType;
   });
 
+  const [currentPage, setCurrentPage] = useState(1);
+  const ITEMS_PER_PAGE = 15;
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredCertificates.length / ITEMS_PER_PAGE),
+  );
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedCertificates = filteredCertificates.slice(
+    (safePage - 1) * ITEMS_PER_PAGE,
+    safePage * ITEMS_PER_PAGE,
+  );
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, statusFilter, typeFilter]);
+
   // Get statistics
   const stats = {
     readyForPickup: releasingTeamCertificates.filter(c => isReadyForPickup(c)).length,
@@ -550,7 +567,7 @@ export default function PickupManagementPage() {
           <>
             {/* MOBILE VIEW: Touch-Friendly Certificate Cards (block md:hidden) */}
             <div className="block md:hidden divide-y divide-gray-100">
-              {filteredCertificates.map((certificate) => (
+              {paginatedCertificates.map((certificate) => (
                 <div
                   key={certificate.id}
                   className="p-2.5 bg-white transition-all active:bg-gray-50 space-y-2"
@@ -664,7 +681,7 @@ export default function PickupManagementPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {filteredCertificates.map((certificate) => (
+                  {paginatedCertificates.map((certificate) => (
                     <tr
                       key={certificate.id}
                       className="hover:bg-gray-50 transition-colors"
@@ -755,6 +772,13 @@ export default function PickupManagementPage() {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              currentPage={safePage}
+              totalPages={totalPages}
+              onPageChange={setCurrentPage}
+              totalItems={filteredCertificates.length}
+              itemsPerPage={ITEMS_PER_PAGE}
+            />
           </>
         )}
       </div>
