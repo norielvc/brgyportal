@@ -51,11 +51,33 @@ const certTypes = [
   "business_closure",
   "certification_same_person",
   "educational_assistance",
+  "libreng_gamot",
+];
+
+const defaultLibrengGamotSteps = [
+  {
+    id: 1,
+    name: "Staff Review",
+    status: "staff_review",
+    requiresApproval: true,
+    assignedUsers: [],
+  },
+  {
+    id: 999,
+    name: "Releasing Team",
+    status: "oic_review",
+    requiresApproval: true,
+    assignedUsers: [],
+  },
 ];
 
 certTypes.forEach((t) => {
   if (!defaultWorkflows[t]) {
-    defaultWorkflows[t] = defaultWorkflows.barangay_clearance.map((s) => ({
+    defaultWorkflows[t] = (
+      t === "libreng_gamot"
+        ? defaultLibrengGamotSteps
+        : defaultWorkflows.barangay_clearance
+    ).map((s) => ({
       ...s,
     }));
   }

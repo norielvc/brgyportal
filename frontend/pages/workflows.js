@@ -24,9 +24,11 @@ import {
   Shield,
   Briefcase,
   MessageCircle,
+  Pill,
 } from "lucide-react";
 import { isAuthenticated, getUserData, getAuthToken } from "@/lib/auth";
 import useScrollLock from "@/lib/useScrollLock";
+import { DEFAULT_LIBRENG_GAMOT_MEDICINES } from "@/lib/librengGamotConfig";
 import {
   isChairmanOfficialRole,
   normalizeWorkflowsRecord,
@@ -97,6 +99,12 @@ const certificateTypes = [
     color: "indigo",
     isUnified: false,
   },
+  {
+    id: "libreng_gamot",
+    name: "Libreng Gamot",
+    color: "emerald",
+    isUnified: false,
+  },
 ];
 
 // Default workflow steps
@@ -149,6 +157,31 @@ const defaultSteps = [
   },
 ];
 
+const defaultLibrengGamotSteps = [
+  {
+    id: 1,
+    name: "Review Request",
+    description: "Review Libreng Gamot request and verify resident details",
+    status: "staff_review",
+    icon: "Clock",
+    autoApprove: false,
+    assignedUsers: [],
+    requiresApproval: true,
+    sendEmail: false,
+  },
+  {
+    id: 999,
+    name: "Releasing Team",
+    description: "Releasing team dispenses medicine and marks request as ready/released",
+    status: "oic_review",
+    icon: "CheckCircle",
+    autoApprove: false,
+    assignedUsers: [],
+    requiresApproval: true,
+    sendEmail: true,
+  },
+];
+
 const iconOptions = [
   { name: "FileText", icon: FileText },
   { name: "Clock", icon: Clock },
@@ -174,6 +207,11 @@ export default function WorkflowsPage() {
   const [showAddStep, setShowAddStep] = useState(false);
   const [notification, setNotification] = useState(null);
   const [confirmDialog, setConfirmDialog] = useState(null);
+  const [librengGamotMedicines, setLibrengGamotMedicines] = useState(
+    DEFAULT_LIBRENG_GAMOT_MEDICINES,
+  );
+  const [newMedicineName, setNewMedicineName] = useState("");
+  const [savingMedicines, setSavingMedicines] = useState(false);
   const [newStep, setNewStep] = useState({
     name: "",
     description: "",
@@ -223,8 +261,66 @@ export default function WorkflowsPage() {
     loadUsers();
     loadEsumbongSettings();
     loadKapchatSettings();
+    loadLibrengGamotSettings();
     setLoading(false);
   }, []);
+
+  const loadLibrengGamotSettings = async () => {
+    try {
+      const token = getAuthToken();
+      if (!token) return;
+      const response = await fetch(
+        `${API_URL}/workflows/libreng-gamot-settings`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+        },
+      );
+      const data = await response.json();
+      if (data.success && Array.isArray(data.data?.medicines)) {
+        setLibrengGamotMedicines(data.data.medicines);
+      }
+    } catch (error) {
+      console.error("Error loading Libreng Gamot settings:", error);
+    }
+  };
+
+  const saveLibrengGamotSettings = async (listToSave) => {
+    setSavingMedicines(true);
+    try {
+      const token = getAuthToken();
+      const response = await fetch(
+        `${API_URL}/workflows/libreng-gamot-settings`,
+        {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            settings: { medicines: listToSave ?? librengGamotMedicines },
+          }),
+        },
+      );
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to save medicines");
+      }
+      if (Array.isArray(data.data?.medicines)) {
+        setLibrengGamotMedicines(data.data.medicines);
+      }
+      showNotificationMsg("success", "Libreng Gamot medicine list saved");
+    } catch (error) {
+      showNotificationMsg(
+        "error",
+        error.message || "Failed to save Libreng Gamot medicines",
+      );
+    } finally {
+      setSavingMedicines(false);
+    }
+  };
 
   const loadKapchatSettings = async () => {
     try {
@@ -351,18 +447,20 @@ export default function WorkflowsPage() {
         console.error("No auth token found");
         return;
       }
-      const response = await fetch(`${API_URL}/users`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-      });
+      const currentUser = getUserData();
+      const headers = {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      };
+      if (currentUser?.tenant_id) {
+        headers["x-tenant-id"] = currentUser.tenant_id;
+      }
+      const response = await fetch(`${API_URL}/users`, { headers });
       const data = await response.json();
-      console.log("Users loaded:", data);
-      if (data.success) {
+      if (response.ok && data.success) {
         setUsers(data.data || []);
       } else {
-        console.error("Failed to load users:", data.message);
+        console.error("Failed to load users:", data.message || response.status);
       }
     } catch (error) {
       console.error("Error loading users:", error);
@@ -396,6 +494,11 @@ export default function WorkflowsPage() {
               data_workflows["business_closure"] ||
               JSON.parse(JSON.stringify(defaultSteps));
           }
+          if (!initial["libreng_gamot"]) {
+            initial["libreng_gamot"] =
+              data_workflows["libreng_gamot"] ||
+              JSON.parse(JSON.stringify(defaultLibrengGamotSteps));
+          }
           setWorkflows(initial);
           localStorage.setItem(
             "certificateWorkflows",
@@ -423,6 +526,11 @@ export default function WorkflowsPage() {
             initial["business_closure"] =
               data_workflows["business_closure"] ||
               JSON.parse(JSON.stringify(defaultSteps));
+          }
+          if (!initial["libreng_gamot"]) {
+            initial["libreng_gamot"] =
+              data_workflows["libreng_gamot"] ||
+              JSON.parse(JSON.stringify(defaultLibrengGamotSteps));
           }
           setWorkflows(initial);
           localStorage.setItem(
@@ -502,7 +610,9 @@ export default function WorkflowsPage() {
       });
     }
 
-    orderedSteps.push(...middleSteps);
+    if (certId !== "libreng_gamot") {
+      orderedSteps.push(...middleSteps);
+    }
 
     if (oicReview) {
       const stepName =
@@ -961,6 +1071,16 @@ export default function WorkflowsPage() {
             Business Closure
           </button>
           <button
+            onClick={() => setSelectedCertificate("libreng_gamot")}
+            className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-[5px] font-semibold text-[11px] transition-colors ${
+              selectedCertificate === "libreng_gamot"
+                ? "bg-emerald-700 text-white"
+                : "text-gray-600 hover:text-gray-900 hover:bg-white/80"
+            }`}
+          >
+            Libreng Gamot
+          </button>
+          <button
             onClick={() => setSelectedCertificate(ESUMBONG_SETTINGS_ID)}
             className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-[5px] font-semibold text-[11px] transition-colors ${
               selectedCertificate === ESUMBONG_SETTINGS_ID
@@ -1112,6 +1232,15 @@ export default function WorkflowsPage() {
             <span className="font-bold">Business closure only</span>
             {" — "}
             does not affect other certificate types.
+          </p>
+        </div>
+      ) : selectedCertificate === "libreng_gamot" ? (
+        <div className="flex items-start gap-2 px-2.5 py-2 rounded-md border border-emerald-200/80 bg-emerald-50/80">
+          <Pill className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-px" />
+          <p className="text-[10px] text-emerald-900 leading-snug">
+            <span className="font-bold">Libreng Gamot only</span>
+            {" — "}
+            separate workflow and medicine dropdown list for resident free medicine requests.
           </p>
         </div>
       ) : (
@@ -1325,7 +1454,9 @@ export default function WorkflowsPage() {
                   ? "first time job seeker"
                   : selectedCertificate === "business_closure"
                     ? "business closure"
-                    : "business permit"}{" "}
+                    : selectedCertificate === "libreng_gamot"
+                      ? "Libreng Gamot"
+                      : "business permit"}{" "}
               requests.
             </p>
           </div>
@@ -1387,7 +1518,9 @@ export default function WorkflowsPage() {
                         ? "bg-teal-600 hover:bg-teal-700"
                         : selectedCertificate === "business_closure"
                           ? "bg-indigo-600 hover:bg-indigo-700"
-                          : "bg-purple-600 hover:bg-purple-700"
+                          : selectedCertificate === "libreng_gamot"
+                            ? "bg-emerald-600 hover:bg-emerald-700"
+                            : "bg-purple-600 hover:bg-purple-700"
                   }`}
                 >
                   Assign members
@@ -1398,7 +1531,8 @@ export default function WorkflowsPage() {
         </div>
       </div>
 
-      {/* Approval steps */}
+      {/* Approval steps (hidden for Libreng Gamot — Review then Release only) */}
+      {selectedCertificate !== "libreng_gamot" && (
       <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
         <div className="px-2.5 py-1.5 border-b border-gray-100 bg-gray-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div className="flex items-start gap-1.5 min-w-0">
@@ -1587,6 +1721,7 @@ export default function WorkflowsPage() {
           )}
         </div>
       </div>
+      )}
 
       {/* Releasing team */}
       <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
@@ -1608,7 +1743,9 @@ export default function WorkflowsPage() {
                   ? "first time job seeker"
                   : selectedCertificate === "business_closure"
                     ? "business closure"
-                    : "business permit"}{" "}
+                    : selectedCertificate === "libreng_gamot"
+                      ? "Libreng Gamot"
+                      : "business permit"}{" "}
               requests.
             </p>
           </div>
@@ -1712,6 +1849,101 @@ export default function WorkflowsPage() {
           })}
         </div>
       </div>
+
+      {selectedCertificate === "libreng_gamot" && (
+        <div className="bg-white rounded-lg border border-emerald-200 overflow-hidden">
+          <div className="px-3 py-2 border-b border-emerald-100 bg-emerald-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Pill className="w-3.5 h-3.5 text-emerald-700" />
+              <div>
+                <h3 className="text-[11px] font-bold text-emerald-950 uppercase tracking-wide">
+                  Libreng Gamot Medicine Dropdown List ({librengGamotMedicines.length})
+                </h3>
+                <p className="text-[9px] text-emerald-800/80">
+                  These medicines appear in the Medicine 1–5 dropdowns on the citizen portal.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => saveLibrengGamotSettings(DEFAULT_LIBRENG_GAMOT_MEDICINES)}
+                disabled={savingMedicines}
+                className="px-2 py-1 rounded border border-emerald-200 bg-white text-emerald-800 text-[10px] font-semibold hover:bg-emerald-50 disabled:opacity-50"
+              >
+                Reset Default
+              </button>
+              <button
+                type="button"
+                onClick={() => saveLibrengGamotSettings(librengGamotMedicines)}
+                disabled={savingMedicines}
+                className="px-2.5 py-1 rounded bg-emerald-700 text-white text-[10px] font-semibold hover:bg-emerald-800 disabled:opacity-50 flex items-center gap-1"
+              >
+                <Save className="w-3 h-3" />
+                {savingMedicines ? "Saving..." : "Save Medicine List"}
+              </button>
+            </div>
+          </div>
+          <div className="p-3 space-y-2.5">
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={newMedicineName}
+                onChange={(e) => setNewMedicineName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    const trimmed = newMedicineName.trim();
+                    if (trimmed && !librengGamotMedicines.includes(trimmed)) {
+                      setLibrengGamotMedicines((prev) => [...prev, trimmed]);
+                      setNewMedicineName("");
+                    }
+                  }
+                }}
+                placeholder="Add medicine name (e.g., Cetirizine 10mg Tablet)..."
+                className="flex-1 px-2.5 py-1.5 text-xs border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const trimmed = newMedicineName.trim();
+                  if (!trimmed) return;
+                  if (!librengGamotMedicines.includes(trimmed)) {
+                    setLibrengGamotMedicines((prev) => [...prev, trimmed]);
+                  }
+                  setNewMedicineName("");
+                }}
+                className="px-3 py-1.5 bg-emerald-700 text-white rounded-md text-xs font-semibold hover:bg-emerald-800 flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {librengGamotMedicines.map((med, idx) => (
+                <span
+                  key={`${med}-${idx}`}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-medium"
+                >
+                  {med}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLibrengGamotMedicines((prev) =>
+                        prev.filter((_, i) => i !== idx),
+                      )
+                    }
+                    className="text-emerald-600 hover:text-red-600"
+                    title="Remove medicine"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
         </>
       )}
 
@@ -2178,7 +2410,8 @@ function AssignUsersModal({ step, users, onSave, onClose }) {
   // Filter users based on search query and only show active accounts
   const filteredUsers = users.filter((user) => {
     const query = searchQuery.toLowerCase();
-    const isActive = user.status === "active" || !user.status; // Default to active if status is missing
+    const isActive =
+      !user.status || String(user.status).toLowerCase() === "active";
     const matchesSearch =
       user.firstName?.toLowerCase().includes(query) ||
       user.lastName?.toLowerCase().includes(query) ||

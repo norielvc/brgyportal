@@ -21,269 +21,12 @@ function formatCivilStatusFull(val) {
     return c;
 }
 
-function cleanBarangayName(val) {
-    if (!val) return '';
-    return String(val).trim().replace(/^(barangay|brgy\.?|bgy\.?)\s+/i, '').trim();
-}
-
-function cleanMunicipalityName(val) {
-    if (!val) return '';
-    return String(val).trim().replace(/^(municipality\s+of|municipality|bayan\s+ng)\s+/i, '').trim();
-}
-
-function cleanProvinceName(val) {
-    if (!val) return '';
-    return String(val).trim().replace(/^(province\s+of|province|lalawigan\s+ng)\s+/i, '').trim();
-}
-
-function escapeRegExp(text) {
-    return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function escapeHtmlForCert(val) {
-    return String(val ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-}
-
-function useCompactCertTypography(request, templateType = '') {
-    const certType = String(request?.certificate_type || '').toLowerCase();
-    if (certType === 'business_permit') return false;
-    const tt = String(templateType || '').toUpperCase();
-    if (
-        certType === 'first_time_job_seeker' &&
-        (tt === 'JOB SEEKER B' || tt === 'OATH' || tt === 'JOB_SEEKER_B')
-    ) {
-        return false;
-    }
-    return true;
-}
-
-function certBodyTextSizePx(bodyStyle, request, templateType = '') {
-    if (bodyStyle?.textSize) return bodyStyle.textSize;
-    return useCompactCertTypography(request, templateType) ? 12 : 14;
-}
-
-function certNameEmSize(request, templateType = '') {
-    return useCompactCertTypography(request, templateType) ? '1.05em' : '1.2em';
-}
-
-function isWitnessVerificationHistoryEntry(h, certificateType = '') {
-    if (!h) return false;
-    const prev = String(h.previous_status || '').toLowerCase();
-    const step = String(h.step_name || '').toLowerCase();
-    const role = String(h.official_role || '').toLowerCase();
-    const newSt = String(h.new_status || '').toLowerCase();
-    const cert = String(certificateType || '').toLowerCase();
-
-    if (
-        step.includes('secretary') ||
-        role.includes('secretary') ||
-        step.includes('captain') ||
-        role.includes('captain') ||
-        step.includes('chairman') ||
-        role.includes('chairman') ||
-        step.includes('punong') ||
-        role.includes('punong') ||
-        step.includes('treasury') ||
-        step.includes('review') ||
-        step.includes('inspection')
-    ) {
-        return false;
-    }
-
-    if (
-        cert === 'first_time_job_seeker' &&
-        prev === 'processing' &&
-        (newSt === 'captain_approval' || newSt.includes('captain'))
-    ) {
-        return true;
-    }
-
-    return (
-        step.includes('witness') ||
-        role.includes('witness') ||
-        prev.includes('witness') ||
-        (step.includes('councilor') && !step.includes('secretary')) ||
-        (role.includes('councilor') && !role.includes('secretary'))
-    );
-}
-
-function isSecretaryApprovalHistoryEntry(h, certificateType = '') {
-    if (!h) return false;
-    if (isWitnessVerificationHistoryEntry(h, certificateType)) return false;
-
-    const step = String(h.step_name || '').toLowerCase();
-    const role = String(h.official_role || '').toLowerCase();
-    const prev = String(h.previous_status || '').toLowerCase();
-    const newSt = String(h.new_status || '').toLowerCase();
-
-    if (step.includes('secretary') || role.includes('secretary')) return true;
-
-    if (prev === 'secretary_approval') {
-        return !newSt.includes('witness');
-    }
-
-    if (prev === 'processing') {
-        if (newSt === 'captain_approval' || newSt.includes('captain')) return false;
-        return step.includes('secretary') || role.includes('secretary');
-    }
-
-    return false;
-}
-
-const MINOR_GUARDIAN_CERTIFICATE_TYPES = [
-    'barangay_clearance',
-    'certificate_of_indigency',
-    'barangay_residency',
-];
-
-function parseRequestDetailsObject(request) {
-    if (!request || !request.details) return {};
-    try {
-        return typeof request.details === 'string' ? JSON.parse(request.details) : request.details;
-    } catch (e) {
-        return {};
-    }
-}
-
-/** English labels for portal guardian_relationship codes (matches frontend minorGuardianFields). */
-function englishGuardianRelationshipForCertificate(raw) {
-    const v = String(raw || '').trim().toUpperCase();
-    if (!v) return '____________';
-    const map = {
-        MOTHER: 'PARENT',
-        FATHER: 'PARENT',
-        PARENT: 'PARENT',
-        GRANDPARENT: 'GRANDPARENT',
-        SIBLING: 'SIBLING',
-        'AUNT/UNCLE': 'AUNT/UNCLE',
-        'LEGAL GUARDIAN': 'LEGAL GUARDIAN',
-        'OTHER RELATIVE': 'OTHER RELATIVE',
-    };
-    if (map[v]) return map[v];
-    return v;
-}
-
-/** Same tone as "Resident&apos;s Signature / Thumb Mark" on the PDF (14px, normal weight). */
-function englishGuardianRelationshipLabelSentenceCase(raw) {
-    const v = String(raw || '').trim().toUpperCase();
-    if (!v) return '____________';
-    const map = {
-        MOTHER: 'Parent',
-        FATHER: 'Parent',
-        PARENT: 'Parent',
-        GRANDPARENT: 'Grandparent',
-        SIBLING: 'Sibling',
-        'AUNT/UNCLE': 'Aunt / Uncle',
-        'LEGAL GUARDIAN': 'Legal guardian',
-        'OTHER RELATIVE': 'Other relative',
-    };
-    if (map[v]) return map[v];
-    return String(raw || '').trim();
-}
-
-function applicantAgeYearsForCert(request, details) {
-    const ageRaw = request.age ?? details.age;
-    const parsed = parseInt(String(ageRaw || '').trim(), 10);
-    if (!Number.isNaN(parsed) && parsed >= 0) return parsed;
-    const dob = request.date_of_birth || details.dateOfBirth || details.date_of_birth;
-    if (!dob) return null;
-    const d = new Date(dob);
-    if (Number.isNaN(d.getTime())) return null;
-    const today = new Date();
-    let years = today.getFullYear() - d.getFullYear();
-    const m = today.getMonth() - d.getMonth();
-    if (m < 0 || (m === 0 && today.getDate() < d.getDate())) years--;
-    return Math.max(0, years);
-}
-
-function guardianTrulyYoursRightColumnHtml(request) {
-    if (!request) return '';
-    const certType = String(request.certificate_type || '').toLowerCase();
-    if (!MINOR_GUARDIAN_CERTIFICATE_TYPES.includes(certType)) return '';
-    const details = parseRequestDetailsObject(request);
-    const years = applicantAgeYearsForCert(request, details);
-    if (years === null || years >= 18) return '';
-    const guardianName = (
-        request.guardian_name ||
-        details.guardian_name ||
-        details.guardianName ||
-        ''
-    ).trim();
-    if (!guardianName) return '';
-    const guardianRel = (
-        request.guardian_relationship ||
-        details.guardian_relationship ||
-        details.guardianRelationship ||
-        ''
-    ).trim();
-    const nameEsc = escapeHtmlForCert(guardianName.trim());
-    const relEsc = escapeHtmlForCert(englishGuardianRelationshipLabelSentenceCase(guardianRel));
-    /** Certificate of indigency: align with "TRULY YOURS," row, then drop ~2 text lines for name + label. */
-    const guardianColMarginTop =
-        certType === 'certificate_of_indigency' ? '2.8em' : '-28px';
-    return `
-        <div style="flex: 0 0 auto; max-width: 320px; min-width: 240px; text-align: right; margin-left: auto; margin-top: ${guardianColMarginTop};">
-            <div style="border-bottom: 1px solid #000; width: 100%; margin: 0 0 4px 0;"></div>
-            <div style="font-weight: normal; font-size: 14px; line-height: 1.4; word-break: break-word; margin: 0 0 2px 0; font-family: inherit;">${nameEsc}</div>
-            <p style="font-size: 14px; margin: 0; line-height: 1.4; font-weight: normal; font-family: inherit; white-space: nowrap;">${relEsc} / Guardian&apos;s Signature</p>
-        </div>
-    `;
-}
-
-/** Commas after barangay and municipality only (certificate standard). */
-function formatCertificateResidentialAddress(address, geo = {}) {
-    const raw = String(address || '')
+function cleanResidentialAddress(address) {
+    if (!address || address === '-') return '-';
+    return String(address)
         .replace(/,\s*PROVINCE\s+OF\s+/gi, ', ')
         .replace(/\bPROVINCE\s+OF\s+/gi, '')
-        .replace(/,\s*MUNICIPALITY\s+OF\s+/gi, ', ')
-        .replace(/\bMUNICIPALITY\s+OF\s+/gi, '')
-        .replace(/,\s*BARANGAY\s+/gi, ', ')
-        .replace(/\bBARANGAY\s+/gi, '')
         .trim();
-    if (!raw) return '';
-
-    const b = cleanBarangayName(geo.barangay || geo.barangayName || '').toUpperCase();
-    const m = cleanMunicipalityName(geo.municipality || '').toUpperCase();
-    const p = cleanProvinceName(geo.province || 'Bulacan').toUpperCase();
-
-    if (!b || !m || !p) {
-        return raw.replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
-    }
-
-    let local = raw;
-    const patterns = [
-        new RegExp(`[,\\s]+${escapeRegExp(b)}[,\\s]+${escapeRegExp(m)}[,\\s]+${escapeRegExp(p)}\\s*$`, 'i'),
-        new RegExp(`\\s+${escapeRegExp(b)}\\s+${escapeRegExp(m)}\\s+${escapeRegExp(p)}\\s*$`, 'i'),
-    ];
-    for (const pat of patterns) {
-        const stripped = local.replace(pat, '').trim().replace(/,\s*$/, '');
-        if (stripped !== local) {
-            local = stripped;
-            break;
-        }
-    }
-
-    local = local.replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
-    local = appendSubdivisionSubdInAddressText(local);
-    if (!local) return `${b}, ${m}, ${p}`;
-    return appendSubdivisionSubdInAddressText(`${local} ${b}, ${m}, ${p}`);
-}
-
-function appendSubdivisionSubdInAddressText(text) {
-    if (!text) return '';
-    return String(text)
-        .replace(/\bHAZEL HEIGHTS(?!\s+SUBD\.?\b)/gi, 'HAZEL HEIGHTS SUBD.')
-        .replace(/\bCREEKSTONE(?!\s+SUBD\.?\b)/gi, 'CREEKSTONE SUBD.');
-}
-
-function cleanResidentialAddress(address, geo) {
-    if (!address || address === '-') return '-';
-    const formatted = formatCertificateResidentialAddress(address, geo || {});
-    return formatted || String(address).trim();
 }
 
 function formatJobSeekerDates(dateString) {
@@ -321,8 +64,9 @@ function splitPurposesList(purpose) {
     let lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     let items = [];
     for (const line of lines) {
-        // Do not split on " / " — purpose labels use slashes (e.g. WORK / JOB APPLICATION).
-        if (line.includes(' ; ')) {
+        if (line.includes(' / ')) {
+            items.push(...line.split(/\s+\/\s+/).map(p => p.trim()).filter(Boolean));
+        } else if (line.includes(' ; ')) {
             items.push(...line.split(/\s*;\s*/).map(p => p.trim()).filter(Boolean));
         } else {
             items.push(line);
@@ -338,7 +82,9 @@ function formatPurposesHtml(purpose) {
     let lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     let items = [];
     for (const line of lines) {
-        if (line.includes(' ; ')) {
+        if (line.includes(' / ')) {
+            items.push(...line.split(/\s+\/\s+/).map(p => p.trim()).filter(Boolean));
+        } else if (line.includes(' ; ')) {
             items.push(...line.split(/\s*;\s*/).map(p => p.trim()).filter(Boolean));
         } else {
             items.push(line);
@@ -514,7 +260,10 @@ class CertificateGenerationService {
                 (h.action === 'approve' || h.action === 'forward') &&
                 h.signature_data &&
                 new Date(h.created_at).getTime() > lastReturnTime &&
-                isSecretaryApprovalHistoryEntry(h, request.certificate_type)
+                (
+                  (h.step_name?.toLowerCase().includes('secretary')) ||
+                  (h.official_role?.toLowerCase().includes('secretary'))
+                )
             );
             const secretarySignature = secretarySigRecord?.signature_data;
             const secretaryName = secretarySigRecord?.users 
@@ -527,7 +276,35 @@ class CertificateGenerationService {
                 if (action !== 'approve' && action !== 'forward') return false;
                 if (!h.signature_data) return false;
                 if (new Date(h.created_at).getTime() <= lastReturnTime) return false;
-                return isWitnessVerificationHistoryEntry(h, request.certificate_type);
+
+                const step = (h.step_name || '').toLowerCase();
+                const role = (h.official_role || '').toLowerCase();
+                const prev = (h.previous_status || '').toLowerCase();
+
+                // Explicitly exclude secretary, captain, chairman, staff review, treasury, inspection
+                if (
+                    step.includes('secretary') ||
+                    role.includes('secretary') ||
+                    prev.includes('secretary') ||
+                    step.includes('captain') ||
+                    role.includes('captain') ||
+                    step.includes('chairman') ||
+                    role.includes('chairman') ||
+                    step.includes('punong') ||
+                    role.includes('punong') ||
+                    step.includes('review') ||
+                    step.includes('treasury') ||
+                    step.includes('inspection')
+                ) {
+                    return false;
+                }
+
+                return (
+                    step.includes('witness') ||
+                    role.includes('witness') ||
+                    prev.includes('witness') ||
+                    (step.includes('councilor') && !step.includes('secretary'))
+                );
             });
             const witnessSignature = witnessSigRecord?.signature_data;
             const witnessMiddleInitial = witnessSigRecord?.users?.middle_name
@@ -593,7 +370,6 @@ class CertificateGenerationService {
             let certificateContent;
             switch (request.certificate_type) {
                 case 'barangay_clearance':
-                case 'first_time_job_seeker':
                     certificateContent = await this.generateBarangayClearanceContent(request, config, signatureContext, history, lastReturnTime);
                     break;
                 case 'first_time_job_seeker':
@@ -801,7 +577,7 @@ class CertificateGenerationService {
                 const pages = purposes.map((singlePurpose, idx) => {
                     const isLast = idx === purposes.length - 1;
                     const pageBody = `
-                        <div style="font-size: ${certBodyTextSizePx(bodyStyle, request)}px; line-height: 1.6;">
+                        <div style="font-size: ${bodyStyle.textSize || 14}px; line-height: 1.6;">
                             <p><strong>TO WHOM IT MAY CONCERN:</strong></p>
                             
                             <p style="margin: 20px 0;">
@@ -809,11 +585,11 @@ class CertificateGenerationService {
                             </p>
 
                             <div class="details-grid">
-                                <span class="detail-label">Name</span><span>:</span><span class="detail-value" style="font-size: ${certNameEmSize(request)};">${request.full_name}</span>
+                                <span class="detail-label">Name</span><span>:</span><span class="detail-value" style="font-size: 1.2em;">${request.full_name}</span>
                                 <span class="detail-label">Age</span><span>:</span><span class="detail-value">${request.age || '-'}</span>
                                 <span class="detail-label">Sex</span><span>:</span><span class="detail-value">${formatSexFull(request.sex)}</span>
                                 <span class="detail-label">Civil Status</span><span>:</span><span class="detail-value">${formatCivilStatusFull(request.civil_status)}</span>
-                                <span class="detail-label">Residential Address</span><span>:</span><span class="detail-value">${cleanResidentialAddress(request.address, config.headerInfo)}</span>
+                                <span class="detail-label">Residential Address</span><span>:</span><span class="detail-value">${cleanResidentialAddress(request.address)}</span>
                                 <span class="detail-label">Date of Birth</span><span>:</span><span class="detail-value">${request.date_of_birth ? new Date(request.date_of_birth).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }).toUpperCase() : '-'}</span>
                                 <span class="detail-label">Place of Birth</span><span>:</span><span class="detail-value">${request.place_of_birth || '-'}</span>
                             </div>
@@ -834,7 +610,7 @@ class CertificateGenerationService {
                                     </div>
                                 </div>
 
-                                ${this.renderTrulyYours(captainApproval, officials, request)}
+                                ${this.renderTrulyYours(captainApproval, officials)}
                             </div>
                         </div>
                     `;
@@ -863,8 +639,8 @@ class CertificateGenerationService {
                                 margin: 0; 
                                 padding: 20px; 
                                 background: white;
-                                font-size: 12px;
-                                line-height: 1.5;
+                                font-size: 14px;
+                                line-height: 1.6;
                             }
                             .certificate-container { 
                                 max-width: 800px; 
@@ -875,9 +651,9 @@ class CertificateGenerationService {
                                 page-break-inside: avoid;
                             }
                             .title { 
-                                font-size: 20px; 
+                                font-size: 24px; 
                                 font-weight: bold; 
-                                margin: 16px 0; 
+                                margin: 20px 0; 
                                 text-align: center;
                                 text-transform: uppercase;
                             }
@@ -917,7 +693,7 @@ class CertificateGenerationService {
         );
 
         let bodyHtml = `
-            <div style="font-size: ${certBodyTextSizePx(bodyStyle, request)}px; line-height: 1.6;">
+            <div style="font-size: ${bodyStyle.textSize || 14}px; line-height: 1.6;">
                 <p><strong>TO WHOM IT MAY CONCERN:</strong></p>
                 
                 <p style="margin: 20px 0;">
@@ -925,11 +701,11 @@ class CertificateGenerationService {
                 </p>
 
                 <div class="details-grid">
-                    <span class="detail-label">Name</span><span>:</span><span class="detail-value" style="font-size: ${certNameEmSize(request)};">${request.full_name}</span>
+                    <span class="detail-label">Name</span><span>:</span><span class="detail-value" style="font-size: 1.2em;">${request.full_name}</span>
                     <span class="detail-label">Age</span><span>:</span><span class="detail-value">${request.age || '-'}</span>
                     <span class="detail-label">Sex</span><span>:</span><span class="detail-value">${formatSexFull(request.sex)}</span>
                     <span class="detail-label">Civil Status</span><span>:</span><span class="detail-value">${formatCivilStatusFull(request.civil_status)}</span>
-                    <span class="detail-label">Residential Address</span><span>:</span><span class="detail-value">${cleanResidentialAddress(request.address, config.headerInfo)}</span>
+                    <span class="detail-label">Residential Address</span><span>:</span><span class="detail-value">${cleanResidentialAddress(request.address)}</span>
                     <span class="detail-label">Date of Birth</span><span>:</span><span class="detail-value">${request.date_of_birth ? new Date(request.date_of_birth).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }).toUpperCase() : '-'}</span>
                     <span class="detail-label">Place of Birth</span><span>:</span><span class="detail-value">${request.place_of_birth || '-'}</span>
                 </div>
@@ -994,7 +770,7 @@ class CertificateGenerationService {
                         </div>
                     </div>
 
-                    ${this.renderTrulyYours(captainApproval, officials, request)}
+                    ${this.renderTrulyYours(captainApproval, officials)}
                 </div>
             </div>
         `;
@@ -1008,7 +784,7 @@ class CertificateGenerationService {
         const bodyStyle = styles.bodyStyle || {};
 
         const bodyHtml = `
-            <div style="font-size: ${certBodyTextSizePx(bodyStyle, request)}px; line-height: 1.6;">
+            <div style="font-size: ${bodyStyle.textSize || 14}px; line-height: 1.6;">
                 <p><strong>TO WHOM IT MAY CONCERN:</strong></p>
                 
                 <p style="margin: 20px 0;">
@@ -1016,11 +792,11 @@ class CertificateGenerationService {
                 </p>
 
                 <div class="details-grid">
-                    <span class="detail-label">Name</span><span>:</span><span class="detail-value" style="font-size: ${certNameEmSize(request)};">${request.full_name}</span>
+                    <span class="detail-label">Name</span><span>:</span><span class="detail-value" style="font-size: 1.2em;">${request.full_name}</span>
                     <span class="detail-label">Age</span><span>:</span><span class="detail-value">${request.age || '-'}</span>
                     <span class="detail-label">Sex</span><span>:</span><span class="detail-value">${formatSexFull(request.sex)}</span>
                     <span class="detail-label">Civil Status</span><span>:</span><span class="detail-value">${formatCivilStatusFull(request.civil_status)}</span>
-                    <span class="detail-label">Residential Address</span><span>:</span><span class="detail-value">${cleanResidentialAddress(request.address, config.headerInfo)}</span>
+                    <span class="detail-label">Residential Address</span><span>:</span><span class="detail-value">${cleanResidentialAddress(request.address)}</span>
                     <span class="detail-label">Date of Birth</span><span>:</span><span class="detail-value">${request.date_of_birth ? new Date(request.date_of_birth).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }).toUpperCase() : '-'}</span>
                     <span class="detail-label">Place of Birth</span><span>:</span><span class="detail-value">${request.place_of_birth || '-'}</span>
                 </div>
@@ -1036,7 +812,7 @@ class CertificateGenerationService {
 
                 <div class="signature-section" style="margin-top: 20px;">
                     <div class="sig-block" style="text-align: left; position: relative; min-width: 320px;">
-                        ${this.renderTrulyYours(captainApproval, officials, request)}
+                        ${this.renderTrulyYours(captainApproval, officials)}
                     </div>
                 </div>
             </div>
@@ -1057,7 +833,7 @@ class CertificateGenerationService {
         const bodyStyle = styles.bodyStyle || {};
 
         const bodyHtml = `
-            <div style="font-size: ${certBodyTextSizePx(bodyStyle, request)}px; line-height: 1.6;">
+            <div style="font-size: ${bodyStyle.textSize || 14}px; line-height: 1.6;">
                 <p><strong>TO WHOM IT MAY CONCERN:</strong></p>
                 
                 <p style="margin: 20px 0;">
@@ -1065,11 +841,11 @@ class CertificateGenerationService {
                 </p>
 
                 <div class="details-grid">
-                    <span class="detail-label">Name</span><span>:</span><span class="detail-value" style="font-size: ${certNameEmSize(request)};">${request.full_name}</span>
+                    <span class="detail-label">Name</span><span>:</span><span class="detail-value" style="font-size: 1.2em;">${request.full_name}</span>
                     <span class="detail-label">Age</span><span>:</span><span class="detail-value">${request.age || '-'}</span>
                     <span class="detail-label">Sex</span><span>:</span><span class="detail-value">${formatSexFull(request.sex)}</span>
                     <span class="detail-label">Civil Status</span><span>:</span><span class="detail-value">${formatCivilStatusFull(request.civil_status)}</span>
-                    <span class="detail-label">Residential Address</span><span>:</span><span class="detail-value">${cleanResidentialAddress(request.address, config.headerInfo)}</span>
+                    <span class="detail-label">Residential Address</span><span>:</span><span class="detail-value">${cleanResidentialAddress(request.address)}</span>
                     <span class="detail-label">Date of Birth</span><span>:</span><span class="detail-value">${request.date_of_birth ? new Date(request.date_of_birth).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }).toUpperCase() : '-'}</span>
                     <span class="detail-label">Place of Birth</span><span>:</span><span class="detail-value">${request.place_of_birth || '-'}</span>
                 </div>
@@ -1090,7 +866,7 @@ class CertificateGenerationService {
                     </div>
 
                     <div class="sig-block" style="text-align: left; position: relative; min-width: 320px;">
-                        ${this.renderTrulyYours(captainApproval, officials, request)}
+                        ${this.renderTrulyYours(captainApproval, officials)}
                     </div>
                 </div>
             </div>
@@ -1115,7 +891,7 @@ class CertificateGenerationService {
         }
 
         const bodyHtml = `
-            <div style="font-size: ${certBodyTextSizePx(bodyStyle, request)}px; line-height: 1.6;">
+            <div style="font-size: ${bodyStyle.textSize || 14}px; line-height: 1.6;">
                 <p><strong>TO WHOM IT MAY CONCERN:</strong></p>
                 
                 <p style="margin: 20px 0;">
@@ -1136,7 +912,7 @@ class CertificateGenerationService {
                     <div class="info-row">
                         <span class="info-label">Residential Address</span>
                         <span class="info-colon">:</span>
-                        <span class="info-value">${cleanResidentialAddress(request.address, config.headerInfo)}</span>
+                        <span class="info-value">${cleanResidentialAddress(request.address)}</span>
                     </div>
                     <div class="info-row">
                         <span class="info-label">Age</span>
@@ -1161,7 +937,7 @@ class CertificateGenerationService {
                         </div>
                     </div>
 
-                    ${this.renderTrulyYours(captainApproval, officials, request)}
+                    ${this.renderTrulyYours(captainApproval, officials)}
                 </div>
             </div>
         `;
@@ -1278,9 +1054,6 @@ class CertificateGenerationService {
         const containerExtraStyle = options.containerPaddingTop
             ? `padding-top: ${options.containerPaddingTop};`
             : "";
-        const compact = useCompactCertTypography(request, options.templateType);
-        const docBodyPx = compact ? 12 : 14;
-        const docTitlePx = compact ? 20 : 24;
         return `
         <!DOCTYPE html>
         <html lang="en">
@@ -1294,8 +1067,8 @@ class CertificateGenerationService {
                     margin: 0; 
                     padding: 20px; 
                     background: white;
-                    font-size: ${docBodyPx}px;
-                    line-height: 1.5;
+                    font-size: 14px;
+                    line-height: 1.6;
                 }
                 .certificate-container { 
                     max-width: 800px; 
@@ -1306,9 +1079,9 @@ class CertificateGenerationService {
                     ${containerExtraStyle}
                 }
                 .title { 
-                    font-size: ${docTitlePx}px; 
+                    font-size: 24px; 
                     font-weight: bold; 
-                    margin: 16px 0; 
+                    margin: 20px 0; 
                     text-align: center;
                     text-transform: uppercase;
                 }
@@ -1365,7 +1138,8 @@ class CertificateGenerationService {
             // Get physical inspection data from the new tables
             const inspectionData = await this.getPhysicalInspectionData(request.id, history, lastReturnTime);
             const leftLogoSrc = config.logos?.leftLogo || '';
-            console.log(`[CERT-GEN] Physical inspection form content generated`);
+            const qrCodeSVG = this.generateQRCodeSVG(`${config.baseUrl}/verify/${request.reference_number}`);
+            console.log(`[CERT-GEN] Inspection data and QR generated`);
 
             return `
         <!DOCTYPE html>
@@ -1482,6 +1256,13 @@ class CertificateGenerationService {
                     margin: 30px 0 5px 0; 
                     height: 1px; 
                 }
+                .qr-code { 
+                    position: absolute; 
+                    top: 20px; 
+                    right: 20px; 
+                    width: 80px; 
+                    height: 80px; 
+                }
                 @media print {
                     body { margin: 0; padding: 10px; }
                     .certificate-container { border: none; }
@@ -1490,6 +1271,8 @@ class CertificateGenerationService {
         </head>
         <body>
             <div class="certificate-container">
+                <div class="qr-code">${qrCodeSVG}</div>
+                
                 <div class="watermark">
                   ${leftLogoSrc ? `<img src="${leftLogoSrc}" style="width: 100%; height: 100%; object-fit: contain;">` : ''}
                 </div>
@@ -1583,24 +1366,31 @@ class CertificateGenerationService {
                                     <td style="border-left: none; text-align: left; padding-left: 5px;">${inspectionData.recommendations?.[comm]?.name || ''}</td>
                                     <td style="font-weight: 800;">${comm}</td>
                                     <td>${inspectionData.recommendations?.[comm]?.date || ''}</td>
-                                    <td style="border-right: none;">&nbsp;</td>
+                                    <td style="border-right: none;">
+                                      ${inspectionData.recommendations?.[comm]?.signature_data ? `<img src="${inspectionData.recommendations[comm].signature_data}" style="height: 20px; width: auto; mix-blend-mode: multiply;">` : ''}
+                                    </td>
                                   </tr>
                                 `).join('')}
                             </tbody>
                         </table>
                     </div>
 
-                    <div style="margin-top: 31px; padding-left: 5px;">
+                    <div style="margin-top: 15px; padding-left: 5px;">
                       <p style="font-weight: 800; font-size: 10px; margin-bottom: 20px;">C. APPROVAL</p>
                       <div style="margin-left: 40px; position: relative;">
                         <div style="position: absolute; left: 0; top: -50px; width: 200px; height: 100px; pointer-events: none; z-index: 20;">
                           ${captainApproval?.signature_data ? `<img src="${captainApproval.signature_data}" style="width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply;">` : ''}
                         </div>
-                        <div style="position: relative; min-width: 180px;">
+                        <div style="display: flex; align-items: center; gap: 10px;">
                             <p style="font-weight: 900; font-size: 13px; margin: 0; text-transform: uppercase;">${captainApproval?.officialName || config.officials.chairman}</p>
-                            <p style="font-weight: 800; font-size: 11px; margin: 2px 0 0;">BARANGAY CHAIRMAN</p>
-                            ${captainApproval?.users?.employee_code ? `<p style="font-size: 10px; font-weight: bold; margin: 2px 0 0; color: #000;">${captainApproval.users.employee_code}</p>` : ''}
+                            ${captainApproval?.secretary_signature ? `
+                            <div style="height: 35px; width: 80px;">
+                                <img src="${captainApproval.secretary_signature}" style="width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply;">
+                            </div>
+                            ` : ''}
                         </div>
+                        <p style="font-weight: 800; font-size: 11px; margin: 0;">${captainApproval?.officialRole || 'BARANGAY CHAIRMAN'}</p>
+                        ${captainApproval?.users?.employee_code ? `<p style="font-size: 11px; font-weight: bold; margin: 0; color: #000;">${captainApproval.users.employee_code}</p>` : ''}
                       </div>
                     </div>
                 </div>
@@ -2066,7 +1856,7 @@ class CertificateGenerationService {
                         </div>
                         
                         <div class="signature-block">
-                             ${this.renderTrulyYours(captainApproval, officials, request)}
+                             ${this.renderTrulyYours(captainApproval, officials)}
                         </div>
                     </div>
                 </div>
@@ -2089,12 +1879,12 @@ class CertificateGenerationService {
         const details = typeof request.details === 'string' ? JSON.parse(request.details) : (request.details || {});
 
         const bodyHtml = `
-            <div style="font-size: ${certBodyTextSizePx(bodyStyle, request)}px; line-height: 1.6;">
+            <div style="font-size: ${bodyStyle.textSize || 14}px; line-height: 1.6;">
                 <p><strong>TO WHOM IT MAY CONCERN:</strong></p>
                 <p style="margin: 20px 0;">This is to certify that below person is under the guardianship of <strong>${(details.guardianName || '').toUpperCase()}</strong>, both bona fide residents of this barangay:</p>
                 <div class="details-grid">
-                    <span class="detail-label">Name</span><span>:</span><span class="detail-value" style="font-size: ${certNameEmSize(request)};">${(request.full_name || '').toUpperCase()}</span>
-                    <span class="detail-label">Residential Address</span><span>:</span><span class="detail-value">${cleanResidentialAddress(request.address, config.headerInfo).toUpperCase()}</span>
+                    <span class="detail-label">Name</span><span>:</span><span class="detail-value" style="font-size: 1.2em;">${(request.full_name || '').toUpperCase()}</span>
+                    <span class="detail-label">Residential Address</span><span>:</span><span class="detail-value">${cleanResidentialAddress(request.address).toUpperCase()}</span>
                     <span class="detail-label">Age</span><span>:</span><span class="detail-value">${request.age || '-'}</span>
                     <span class="detail-label">Sex</span><span>:</span><span class="detail-value">${formatSexFull(request.sex)}</span>
                     <span class="detail-label">Civil Status</span><span>:</span><span class="detail-value">${formatCivilStatusFull(request.civil_status)}</span>
@@ -2103,7 +1893,7 @@ class CertificateGenerationService {
                 </div>
                 <p style="margin: 40px 0;">Issued this <strong>${currentDate}</strong> at ${config.headerInfo.barangayName}, ${config.headerInfo.municipality}, ${config.headerInfo.province} upon the request of above mentioned persons for any legal purposes it may serve.</p>
                 <div class="signature-section" style="margin-top: 55px; margin-bottom: -25px;">
-                    ${this.renderTrulyYours(captainApproval, officials, request)}
+                    ${this.renderTrulyYours(captainApproval, officials)}
                 </div>
             </div>
         `;
@@ -2117,20 +1907,20 @@ class CertificateGenerationService {
         const details = typeof request.details === 'string' ? JSON.parse(request.details) : (request.details || {});
 
         const bodyHtml = `
-            <div style="font-size: ${certBodyTextSizePx(bodyStyle, request)}px; line-height: 1.6;">
+            <div style="font-size: ${bodyStyle.textSize || 14}px; line-height: 1.6;">
                 <p><strong>TO WHOM IT MAY CONCERN:</strong></p>
                 <p style="margin: 20px 0;">This is to certify that the persons named below are living together as husband and wife without the benefit of marriage for <strong>${details.livingTogetherYears || '0'} year(s) and ${details.livingTogetherMonths || '0'} month(s)</strong>:</p>
                 <div class="details-grid">
-                    <span class="detail-label">Name (1)</span><span>:</span><span class="detail-value" style="font-size: ${certNameEmSize(request)};">${(request.full_name || '').toUpperCase()}</span>
+                    <span class="detail-label">Name (1)</span><span>:</span><span class="detail-value" style="font-size: 1.2em;">${(request.full_name || '').toUpperCase()}</span>
                     <span class="detail-label">Age/Sex/DOB</span><span>:</span><span class="detail-value">${request.age || '-'} / ${formatSexFull(request.sex)} / ${request.date_of_birth ? new Date(request.date_of_birth).toLocaleDateString() : '-'}</span>
-                    <span class="detail-label">Name (2)</span><span>:</span><span class="detail-value" style="font-size: ${certNameEmSize(request)};">${(details.partnerFullName || '').toUpperCase()}</span>
+                    <span class="detail-label">Name (2)</span><span>:</span><span class="detail-value" style="font-size: 1.2em;">${(details.partnerFullName || '').toUpperCase()}</span>
                     <span class="detail-label">Partner Age/Sex/DOB</span><span>:</span><span class="detail-value">${details.partnerAge || '-'} / ${formatSexFull(details.partnerSex)} / ${details.partnerDateOfBirth ? new Date(details.partnerDateOfBirth).toLocaleDateString() : '-'}</span>
                     <span class="detail-label">No. of Children</span><span>:</span><span class="detail-value">${details.noOfChildren || '0'}</span>
-                    <span class="detail-label">Address</span><span>:</span><span class="detail-value">${cleanResidentialAddress(request.address, config.headerInfo).toUpperCase()}</span>
+                    <span class="detail-label">Address</span><span>:</span><span class="detail-value">${cleanResidentialAddress(request.address).toUpperCase()}</span>
                 </div>
                 <p style="margin: 40px 0;">Issued this <strong>${currentDate}</strong> at ${config.headerInfo.barangayName} for legal purposes.</p>
                 <div class="signature-section" style="margin-top: 55px; margin-bottom: -25px;">
-                    ${this.renderTrulyYours(captainApproval, officials, request)}
+                    ${this.renderTrulyYours(captainApproval, officials)}
                 </div>
             </div>
         `;
@@ -2144,13 +1934,13 @@ class CertificateGenerationService {
         const details = typeof request.details === 'string' ? JSON.parse(request.details) : (request.details || {});
 
         const bodyHtml = `
-            <div style="font-size: ${certBodyTextSizePx(bodyStyle, request)}px; line-height: 1.6;">
+            <div style="font-size: ${bodyStyle.textSize || 14}px; line-height: 1.6;">
                 <p><strong>TO WHOM IT MAY CONCERN:</strong></p>
-                <p style="margin: 20px 0;">This is to certify that <strong>${(request.full_name || '').toUpperCase()}</strong>, a resident of ${cleanResidentialAddress(request.address, config.headerInfo)}, passed away on <strong>${details.dateOfDeath ? new Date(details.dateOfDeath).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) : 'N/A'}</strong> due to <strong>${(details.causeOfDeath || 'NATURAL CAUSES').toUpperCase()}</strong>.</p>
+                <p style="margin: 20px 0;">This is to certify that <strong>${(request.full_name || '').toUpperCase()}</strong>, a resident of ${cleanResidentialAddress(request.address)}, passed away on <strong>${details.dateOfDeath ? new Date(details.dateOfDeath).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) : 'N/A'}</strong> due to <strong>${(details.causeOfDeath || 'NATURAL CAUSES').toUpperCase()}</strong>.</p>
                 <p style="margin: 20px 0;">This also certifies that the death was <strong>${details.covidRelated ? 'COVID-19' : 'NON-COVID'}</strong> related.</p>
                 <p style="margin: 40px 0;">Issued this <strong>${currentDate}</strong> for burial/legal purposes.</p>
                 <div class="signature-section" style="margin-top: 55px; margin-bottom: -25px;">
-                    ${this.renderTrulyYours(captainApproval, officials, request)}
+                    ${this.renderTrulyYours(captainApproval, officials)}
                 </div>
             </div>
         `;
@@ -2164,20 +1954,20 @@ class CertificateGenerationService {
         const details = typeof request.details === 'string' ? JSON.parse(request.details) : (request.details || {});
 
         const bodyHtml = `
-            <div style="font-size: ${certBodyTextSizePx(bodyStyle, request)}px; line-height: 1.6;">
+            <div style="font-size: ${bodyStyle.textSize || 14}px; line-height: 1.6;">
                 <p><strong>TO WHOM IT MAY CONCERN:</strong></p>
                 <p style="margin: 20px 0;">This is a REQUEST FOR MEDICO LEGAL for the following person:</p>
                 <div class="details-grid">
                     <span class="detail-label">Name</span><span>:</span><span class="detail-value">${(request.full_name || '').toUpperCase()}</span>
                     <span class="detail-label">Age/Sex</span><span>:</span><span class="detail-value">${request.age || '-'} / ${formatSexFull(request.sex)}</span>
-                    <span class="detail-label">Address</span><span>:</span><span class="detail-value">${cleanResidentialAddress(request.address, config.headerInfo).toUpperCase()}</span>
+                    <span class="detail-label">Address</span><span>:</span><span class="detail-value">${cleanResidentialAddress(request.address).toUpperCase()}</span>
                     <span class="detail-label">Date of Exam</span><span>:</span><span class="detail-value">${details.dateOfExamination || '-'}</span>
                     <span class="detail-label">Usaping Brgy</span><span>:</span><span class="detail-value">${details.usapingBarangay || '-'}</span>
                     <span class="detail-label">Date of Hearing</span><span>:</span><span class="detail-value">${details.dateOfHearing || '-'}</span>
                 </div>
                 <p style="margin: 40px 0;">Issued this <strong>${currentDate}</strong> for medical record purposes.</p>
                 <div class="signature-section" style="margin-top: 55px; margin-bottom: -25px;">
-                    ${this.renderTrulyYours(captainApproval, officials, request)}
+                    ${this.renderTrulyYours(captainApproval, officials)}
                 </div>
             </div>
         `;
@@ -2198,7 +1988,7 @@ class CertificateGenerationService {
 
         const applicantName = (request.full_name || request.applicant_name || '').toUpperCase();
         const applicantAge = request.age || details.age || '-';
-        const applicantAddress = cleanResidentialAddress(request.address, config.headerInfo);
+        const applicantAddress = cleanResidentialAddress(request.address);
 
         const residentYears = request.years_of_residency || details.years_of_residency || details.yearsOfResidency || '';
         const currentYear = new Date().getFullYear();
@@ -2395,7 +2185,7 @@ class CertificateGenerationService {
 
         const applicantName = (request.full_name || request.applicant_name || '').toUpperCase();
         const applicantAge = request.age || details.age || '-';
-        const applicantAddress = cleanResidentialAddress(request.address, config.headerInfo);
+        const applicantAddress = cleanResidentialAddress(request.address);
 
         const residentYears = request.years_of_residency || details.years_of_residency || details.yearsOfResidency || '';
         const currentYear = new Date().getFullYear();
@@ -2608,22 +2398,12 @@ class CertificateGenerationService {
         `;
     }
 
-    renderTrulyYours(captainApproval, officials, request = null) {
-        const chairmanName = String(captainApproval?.officialName || officials?.chairman || '');
-        const secretaryName = String(captainApproval?.secretary_name || officials?.secretary || '');
-        const guardianRight = request ? guardianTrulyYoursRightColumnHtml(request) : '';
-        const certTypeLower = String(request?.certificate_type || '').toLowerCase();
-        const indigencyGuardianRow =
-            certTypeLower === 'certificate_of_indigency' && guardianRight;
-        const trulyYoursMargin = indigencyGuardianRow
-            ? '0 0 20px 0'
-            : '26px 0 20px 0';
+    renderTrulyYours(captainApproval, officials) {
+        const chairmanName = captainApproval.officialName || officials.chairman;
+        const secretaryName = captainApproval.secretary_name || officials.secretary;
         return `
-            <div class="sig-block" style="margin-top: 20px; text-align: left; width: 100%;">
-                <div style="display: flex; flex-direction: row; justify-content: space-between; align-items: flex-start; gap: 16px; width: 100%;">
-                    <p style="font-weight: bold; margin: ${trulyYoursMargin}; flex-shrink: 0;">TRULY YOURS,</p>
-                    ${guardianRight}
-                </div>
+            <div class="sig-block" style="margin-top: 20px; text-align: left;">
+                <p style="font-weight: bold; margin: 26px 0 20px 0;">TRULY YOURS,</p>
                 <div style="display: flex; align-items: center; gap: 5px; position: relative; z-index: 10;">
                     <div style="position: relative; display: inline-block;">
                         <div style="position: absolute; left: 50%; transform: translateX(-50%) translateY(-65%); top: 0; width: 240px; height: 120px; pointer-events: none; z-index: 20; display: flex; align-items: center; justify-content: center;">
@@ -2631,8 +2411,8 @@ class CertificateGenerationService {
                         </div>
                         <div style="position: absolute; left: 95%; top: 0; transform: translateY(-130%); font-size: 4px; color: #888; white-space: nowrap; line-height: 1.2; opacity: 0.8; z-index: 30; border-left: 0.5px solid #ccc; padding-left: 2px;">
                             <div style="font-weight: bold; color: #666; font-size: 4.5px;">${chairmanName.toUpperCase()}</div>
-                            <div>${captainApproval?.created_at ? new Date(captainApproval.created_at).toLocaleDateString("en-US") : ''}</div>
-                            <div>${captainApproval?.created_at ? new Date(captainApproval.created_at).toLocaleTimeString("en-US", { hour: '2-digit', minute: '2-digit', hour12: true }) : ''}</div>
+                            <div>${new Date(captainApproval?.created_at).toLocaleDateString("en-US")}</div>
+                            <div>${new Date(captainApproval?.created_at).toLocaleTimeString("en-US", { hour: '2-digit', minute: '2-digit', hour12: true })}</div>
                         </div>
                         <p style="font-weight: bold; margin: 0; text-transform: uppercase; font-size: 1.1em; white-space: nowrap;">${chairmanName}</p>
                     </div>
@@ -2643,14 +2423,14 @@ class CertificateGenerationService {
                         </div>
                         <div style="font-size: 4px; color: #888; white-space: nowrap; line-height: 1.2; opacity: 0.8; align-self: flex-end; margin-bottom: 8px; border-left: 0.5px solid #ccc; padding-left: 2px;">
                             <div style="font-weight: bold; color: #666; font-size: 4.5px;">${secretaryName.toUpperCase()}</div>
-                            <div>${captainApproval?.secretary_created_at ? new Date(captainApproval.secretary_created_at).toLocaleDateString("en-US") : ''}</div>
-                            <div>${captainApproval?.secretary_created_at ? new Date(captainApproval.secretary_created_at).toLocaleTimeString("en-US", { hour: '2-digit', minute: '2-digit', hour12: true }) : ''}</div>
+                            <div>${new Date(captainApproval?.secretary_created_at).toLocaleDateString("en-US")}</div>
+                            <div>${new Date(captainApproval?.secretary_created_at).toLocaleTimeString("en-US", { hour: '2-digit', minute: '2-digit', hour12: true })}</div>
                         </div>
                     </div>
                     ` : ''}
                 </div>
                 <div style="position: relative; margin-top: -3px;">
-                    <p style="font-size: 10px; font-weight: bold; margin: 0; line-height: 1;">${captainApproval?.officialRole || 'BARANGAY CHAIRMAN'}</p>
+                    <p style="font-size: 10px; font-weight: bold; margin: 0; line-height: 1;">${captainApproval.officialRole || 'BARANGAY CHAIRMAN'}</p>
                     ${this.renderAdditionalSignatures(captainApproval?.forwarderSignatures)}
                 </div>
                 ${captainApproval?.users?.employee_code ? `<p style="font-size: 11px; font-weight: bold; margin: 0; color: #000;">${captainApproval.users.employee_code}</p>` : ''}

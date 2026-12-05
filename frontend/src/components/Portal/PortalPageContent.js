@@ -62,6 +62,7 @@ import {
   Info,
   BookOpen,
   UserCheck,
+  Pill,
 } from "lucide-react";
 import BarangayClearanceModal from "@/components/Forms/BarangayClearanceModal";
 import FirstTimeJobSeekerModal from "@/components/Forms/FirstTimeJobSeekerModal";
@@ -75,6 +76,7 @@ import GuardianshipCertificateModal from "@/components/Forms/GuardianshipCertifi
 import CohabitationCertificateModal from "@/components/Forms/CohabitationCertificateModal";
 import MedicoLegalModal from "@/components/Forms/MedicoLegalModal";
 import SamePersonCertificateModal from "@/components/Forms/SamePersonCertificateModal";
+import LibrengGamotModal from "@/components/Forms/LibrengGamotModal";
 import ResidentMobileActionBar from "@/components/Portal/ResidentMobileActionBar";
 import PortalMaintenanceOverlay from "@/components/Portal/PortalMaintenanceOverlay";
 import { isPortalMaintenanceOverlay } from "@/lib/portalMaintenance";
@@ -373,6 +375,7 @@ export default function PortalPageContent({ initialTenantId }) {
   const [showCohabitationModal, setShowCohabitationModal] = useState(false);
   const [showMedicoLegalModal, setShowMedicoLegalModal] = useState(false);
   const [showSamePersonModal, setShowSamePersonModal] = useState(false);
+  const [showLibrengGamotModal, setShowLibrengGamotModal] = useState(false);
   const [showComingSoonModal, setShowComingSoonModal] = useState(false);
   const [selectedAchievement, setSelectedAchievement] = useState(null);
   const [selectedNewsItem, setSelectedNewsItem] = useState(null);
@@ -422,6 +425,7 @@ export default function PortalPageContent({ initialTenantId }) {
     showCohabitationModal ||
     showMedicoLegalModal ||
     showSamePersonModal ||
+    showLibrengGamotModal ||
     showComingSoonModal ||
     showUpgradeModal ||
     showInstallModal ||
@@ -2327,6 +2331,219 @@ export default function PortalPageContent({ initialTenantId }) {
               );
             })()}
           </div>
+
+          {/* Libreng Gamot — Dedicated Section inside Barangay Online na Serbisyo */}
+          <div
+            id="libreng-gamot"
+            className="mt-10 rounded-[2rem] border border-emerald-200/90 bg-gradient-to-br from-white via-emerald-50/40 to-teal-50/70 p-6 md:p-9 shadow-2xl shadow-emerald-950/10 relative overflow-hidden group transition-all duration-300 hover:shadow-emerald-950/15"
+          >
+            {/* Top Accent Strip */}
+            <div
+              className="absolute inset-x-0 top-0 h-1.5 opacity-90"
+              style={{
+                background: `linear-gradient(90deg, ${tenantConfig.primaryColor}, ${tenantConfig.accentColor}, ${tenantConfig.primaryColor})`,
+              }}
+              aria-hidden
+            />
+
+            {/* Background Vector Art */}
+            <svg
+              className="absolute inset-0 w-full h-full pointer-events-none select-none"
+              viewBox="0 0 1200 320"
+              preserveAspectRatio="xMidYMid slice"
+              fill="none"
+              aria-hidden
+            >
+              <defs>
+                <linearGradient id="lgWaveGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor={tenantConfig.accentColor || "#10b981"} stopOpacity="0.14" />
+                  <stop offset="100%" stopColor={tenantConfig.primaryColor || "#059669"} stopOpacity="0.03" />
+                </linearGradient>
+                <linearGradient id="lgCrossGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor={tenantConfig.primaryColor || "#059669"} stopOpacity="0.16" />
+                  <stop offset="100%" stopColor={tenantConfig.accentColor || "#10b981"} stopOpacity="0.06" />
+                </linearGradient>
+              </defs>
+
+              {/* Soft flowing waves */}
+              <path
+                d="M0 245 C210 185, 420 295, 690 225 C900 170, 1060 220, 1200 175 L1200 320 L0 320 Z"
+                fill="url(#lgWaveGrad)"
+              />
+              <path
+                d="M0 280 C260 230, 520 315, 810 265 C980 235, 1100 265, 1200 240 L1200 320 L0 320 Z"
+                fill={tenantConfig.primaryColor || "#059669"}
+                fillOpacity="0.05"
+              />
+
+              {/* Subtle dot matrix top-left */}
+              <g fill={tenantConfig.primaryColor || "#059669"} fillOpacity="0.12">
+                <circle cx="36" cy="42" r="2.5" />
+                <circle cx="56" cy="42" r="2.5" />
+                <circle cx="76" cy="42" r="2.5" />
+                <circle cx="36" cy="62" r="2.5" />
+                <circle cx="56" cy="62" r="2.5" />
+                <circle cx="76" cy="62" r="2.5" />
+                <circle cx="36" cy="82" r="2.5" />
+                <circle cx="56" cy="82" r="2.5" />
+              </g>
+
+              {/* Heartbeat / ECG pulse line across middle-right */}
+              <path
+                d="M520 158 L650 158 L672 128 L692 188 L715 104 L738 196 L758 144 L775 158 L910 158"
+                stroke={tenantConfig.accentColor || "#10b981"}
+                strokeOpacity="0.18"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+
+              {/* Medical Cross Emblem (right background) */}
+              <g transform="translate(885 38)" opacity="0.95">
+                <circle
+                  cx="88"
+                  cy="88"
+                  r="82"
+                  fill="url(#lgCrossGrad)"
+                  stroke={tenantConfig.accentColor || "#10b981"}
+                  strokeOpacity="0.16"
+                  strokeWidth="2"
+                  strokeDasharray="6 6"
+                />
+                <rect
+                  x="70"
+                  y="38"
+                  width="36"
+                  height="100"
+                  rx="10"
+                  fill={tenantConfig.primaryColor || "#059669"}
+                  fillOpacity="0.12"
+                />
+                <rect
+                  x="38"
+                  y="70"
+                  width="100"
+                  height="36"
+                  rx="10"
+                  fill={tenantConfig.primaryColor || "#059669"}
+                  fillOpacity="0.12"
+                />
+              </g>
+
+              {/* Floating Capsule 1 */}
+              <g transform="translate(760 44) rotate(-28)">
+                <rect
+                  x="0"
+                  y="0"
+                  width="54"
+                  height="24"
+                  rx="12"
+                  fill={tenantConfig.accentColor || "#10b981"}
+                  fillOpacity="0.14"
+                  stroke={tenantConfig.primaryColor || "#059669"}
+                  strokeOpacity="0.18"
+                  strokeWidth="1.5"
+                />
+                <line
+                  x1="27"
+                  y1="1"
+                  x2="27"
+                  y2="23"
+                  stroke={tenantConfig.primaryColor || "#059669"}
+                  strokeOpacity="0.2"
+                  strokeWidth="1.5"
+                />
+              </g>
+
+              {/* Floating Capsule 2 */}
+              <g transform="translate(1075 210) rotate(24)">
+                <rect
+                  x="0"
+                  y="0"
+                  width="46"
+                  height="20"
+                  rx="10"
+                  fill={tenantConfig.primaryColor || "#059669"}
+                  fillOpacity="0.12"
+                  stroke={tenantConfig.accentColor || "#10b981"}
+                  strokeOpacity="0.18"
+                  strokeWidth="1.5"
+                />
+                <line
+                  x1="23"
+                  y1="1"
+                  x2="23"
+                  y2="19"
+                  stroke={tenantConfig.accentColor || "#10b981"}
+                  strokeOpacity="0.22"
+                  strokeWidth="1.5"
+                />
+              </g>
+
+              {/* Subtle Medicine Bottle Vector (bottom-left accent) */}
+              <g transform="translate(465 215) rotate(-8)" opacity="0.14">
+                <rect x="12" y="0" width="28" height="10" rx="3" fill={tenantConfig.primaryColor || "#059669"} />
+                <rect x="4" y="12" width="44" height="58" rx="9" stroke={tenantConfig.primaryColor || "#059669"} strokeWidth="2.5" />
+                <path d="M26 28 V48 M16 38 H36" stroke={tenantConfig.primaryColor || "#059669"} strokeWidth="3" strokeLinecap="round" />
+              </g>
+            </svg>
+
+            <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+              <div className="flex items-start gap-4 md:gap-6 max-w-2xl">
+                <div className="relative shrink-0">
+                  <div
+                    className="absolute -inset-1.5 rounded-3xl opacity-25 blur-md group-hover:opacity-40 transition-opacity"
+                    style={{ backgroundColor: tenantConfig.accentColor }}
+                    aria-hidden
+                  />
+                  <div
+                    className="relative w-14 h-14 md:w-16 md:h-16 rounded-2xl flex items-center justify-center shadow-lg text-white ring-4 ring-white/80"
+                    style={{
+                      background: `linear-gradient(135deg, ${tenantConfig.accentColor}, ${tenantConfig.primaryColor})`,
+                    }}
+                  >
+                    <Pill className="w-7 h-7 md:w-8 md:h-8" />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/90 border border-emerald-200 text-emerald-700 text-[10px] font-black uppercase tracking-widest mb-2.5 shadow-sm">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    Programang Pangkalusugan · From Census
+                  </div>
+                  <h3 className="text-xl md:text-2xl font-black text-gray-900 tracking-tight mb-1.5">
+                    Libreng Gamot Request
+                  </h3>
+                  <p className="text-sm md:text-base text-gray-600 font-medium leading-relaxed mb-3.5">
+                    Humiling ng libreng gamot para sa mga rehistradong residente sa census ng barangay. Pumili ng hanggang 5 gamot at dami, ilagay ang iyong contact number, at makakuha ng System Control Number.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <span className="px-3 py-1 bg-white/85 text-emerald-800 text-[10px] font-bold rounded-full border border-emerald-200/80 uppercase tracking-wider shadow-sm">
+                      Hanggang 5 Gamot
+                    </span>
+                    <span className="px-3 py-1 bg-white/85 text-emerald-800 text-[10px] font-bold rounded-full border border-emerald-200/80 uppercase tracking-wider shadow-sm">
+                      Mula sa Census
+                    </span>
+                    <span className="px-3 py-1 bg-white/85 text-emerald-800 text-[10px] font-bold rounded-full border border-emerald-200/80 uppercase tracking-wider shadow-sm">
+                      System Control No.
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowLibrengGamotModal(true)}
+                className="w-full md:w-auto shrink-0 px-7 py-4 rounded-2xl font-black text-white shadow-xl hover:opacity-95 active:scale-[0.99] transition-all flex items-center justify-center gap-2.5 text-sm md:text-base relative overflow-hidden group/btn"
+                style={{ backgroundColor: tenantConfig.primaryColor }}
+              >
+                <div className="absolute inset-0 bg-white/20 translate-y-full group-hover/btn:translate-y-0 transition-transform duration-300" />
+                <Pill className="w-5 h-5 relative z-10" />
+                <span className="relative z-10">Humiling ng Libreng Gamot</span>
+                <ArrowRight className="w-4 h-4 relative z-10 group-hover/btn:translate-x-0.5 transition-transform" />
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -4101,6 +4318,12 @@ export default function PortalPageContent({ initialTenantId }) {
       <SamePersonCertificateModal
         isOpen={showSamePersonModal}
         onClose={() => setShowSamePersonModal(false)}
+        isDemo={tenantId === "demo"}
+        tenantConfig={{ ...tenantConfig, tenant_id: tenantId }}
+      />
+      <LibrengGamotModal
+        isOpen={showLibrengGamotModal}
+        onClose={() => setShowLibrengGamotModal(false)}
         isDemo={tenantId === "demo"}
         tenantConfig={{ ...tenantConfig, tenant_id: tenantId }}
       />
@@ -6497,31 +6720,41 @@ function TrackRequestWidget({ tenantId, tenantConfig, labels: labelsProp }) {
   const [result, setResult] = React.useState(null);
   const [error, setError] = React.useState('');
 
+  const isLibrengGamot = result?.certificate_type === 'libreng_gamot';
+
   const statusConfig = {
     pending:          { label: labels.statusSubmitted, color: 'bg-blue-100 text-blue-700',   step: 1 },
     submitted:        { label: labels.statusSubmitted, color: 'bg-blue-100 text-blue-700',   step: 1 },
     staff_review:     { label: labels.statusUnderReview, color: 'bg-blue-100 text-blue-700',   step: 2 },
-    processing:       { label: labels.statusSecretaryApproval, color: 'bg-purple-100 text-purple-700', step: 3 },
-    secretary_approval: { label: labels.statusSecretaryApproval, color: 'bg-purple-100 text-purple-700', step: 3 },
-    captain_approval: { label: labels.statusCaptainApproval, color: 'bg-violet-100 text-violet-700', step: 4 },
-    oic_review:       { label: labels.statusReleasingTeam, color: 'bg-indigo-100 text-indigo-700', step: 5 },
-    ready:            { label: labels.statusReadyForPickup, color: 'bg-green-100 text-green-700', step: 6 },
-    ready_for_pickup: { label: labels.statusReadyForPickup, color: 'bg-green-100 text-green-700', step: 6 },
-    released:         { label: labels.statusReleased, color: 'bg-gray-100 text-gray-600',   step: 7 },
+    processing:       { label: labels.statusSecretaryApproval, color: 'bg-purple-100 text-purple-700', step: isLibrengGamot ? 2 : 3 },
+    secretary_approval: { label: labels.statusSecretaryApproval, color: 'bg-purple-100 text-purple-700', step: isLibrengGamot ? 2 : 3 },
+    captain_approval: { label: labels.statusCaptainApproval, color: 'bg-violet-100 text-violet-700', step: isLibrengGamot ? 2 : 4 },
+    oic_review:       { label: labels.statusReleasingTeam, color: 'bg-indigo-100 text-indigo-700', step: isLibrengGamot ? 3 : 5 },
+    ready:            { label: labels.statusReadyForPickup, color: 'bg-green-100 text-green-700', step: isLibrengGamot ? 4 : 6 },
+    ready_for_pickup: { label: labels.statusReadyForPickup, color: 'bg-green-100 text-green-700', step: isLibrengGamot ? 4 : 6 },
+    released:         { label: labels.statusReleased, color: 'bg-gray-100 text-gray-600',   step: isLibrengGamot ? 5 : 7 },
     rejected:         { label: labels.statusRejected, color: 'bg-red-100 text-red-700',     step: 0 },
     returned:         { label: labels.statusReturned, color: 'bg-orange-100 text-orange-700', step: 2 },
     cancelled:        { label: labels.statusCancelled, color: 'bg-gray-100 text-gray-500',   step: 0 },
   };
 
-  const steps = [
-    labels.trackStepSubmitted,
-    labels.trackStepReview,
-    labels.trackStepSecretary,
-    labels.trackStepCaptain,
-    labels.trackStepReleasing,
-    labels.trackStepReady,
-    labels.trackStepReleased,
-  ];
+  const steps = isLibrengGamot
+    ? [
+        labels.trackStepSubmitted,
+        labels.trackStepReview,
+        labels.trackStepReleasing,
+        labels.trackStepReady,
+        labels.trackStepReleased,
+      ]
+    : [
+        labels.trackStepSubmitted,
+        labels.trackStepReview,
+        labels.trackStepSecretary,
+        labels.trackStepCaptain,
+        labels.trackStepReleasing,
+        labels.trackStepReady,
+        labels.trackStepReleased,
+      ];
 
   const executeTrack = React.useCallback(async (targetRef) => {
     const query = (targetRef || "").trim();

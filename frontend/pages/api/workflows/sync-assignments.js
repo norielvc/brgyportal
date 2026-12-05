@@ -25,6 +25,7 @@ const certTypes = [
   "business_closure",
   "certification_same_person",
   "educational_assistance",
+  "libreng_gamot",
 ];
 const activeStatuses = [
   "pending",

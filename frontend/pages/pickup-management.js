@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { getAuthToken, getUserData } from '@/lib/auth';
 import useScrollLock from '@/lib/useScrollLock';
+import { DEFAULT_LIBRENG_GAMOT_MEDICINES } from '@/lib/librengGamotConfig';
 
 // API Configuration
 const API_URL = '/api';
@@ -189,6 +190,7 @@ export default function PickupManagementPage() {
       'barangay_guardianship': 'Guardianship Certificate',
       'business_permit': 'Business Permit',
       'business_closure': 'Business Closure',
+      'libreng_gamot': 'Libreng Gamot',
     };
     return labels[type] || type?.replace(/_/g, ' ').toUpperCase();
   };
@@ -629,7 +631,9 @@ export default function PickupManagementPage() {
                       <Eye className="w-3.5 h-3.5" />
                       Details
                     </button>
-                    <CertificatePdfButton certificate={certificate} />
+                    {certificate.certificate_type !== "libreng_gamot" && (
+                      <CertificatePdfButton certificate={certificate} />
+                    )}
 
                     {isReadyForPickup(certificate) &&
                       isInPersonPickup(certificate) && (
@@ -744,7 +748,9 @@ export default function PickupManagementPage() {
                           >
                             <Eye className="w-4 h-4" />
                           </button>
-                          <CertificatePdfButton certificate={certificate} compact />
+                          {certificate.certificate_type !== "libreng_gamot" && (
+                            <CertificatePdfButton certificate={certificate} compact />
+                          )}
 
                           {isReadyForPickup(certificate) &&
                             isInPersonPickup(certificate) && (
@@ -931,8 +937,57 @@ function CertificateDetailsModal({ certificate, currentUser, onClose, onUpdated,
     businessName: "",
     natureOfBusiness: "",
     businessAddress: "",
+    medicines: Array.from({ length: 5 }, (_, idx) => ({
+      slot: idx + 1,
+      name: "",
+      quantity: "",
+    })),
   });
   const [loadedDetails, setLoadedDetails] = useState({});
+  const isLibrengGamot = certificate?.certificate_type === "libreng_gamot";
+  const [librengGamotRecord, setLibrengGamotRecord] = useState(null);
+  const [loadingLibrengGamot, setLoadingLibrengGamot] = useState(false);
+
+  useEffect(() => {
+    if (!isLibrengGamot || !certificate?.id) {
+      setLibrengGamotRecord(null);
+      return;
+    }
+    let active = true;
+    setLoadingLibrengGamot(true);
+    const token = getAuthToken();
+    fetch(`${API_URL}/certificates/${certificate.id}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((res) => res.json())
+      .then((json) => {
+        if (active && json?.success && json.data) {
+          setLibrengGamotRecord(json.data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingLibrengGamot(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isLibrengGamot, certificate?.id]);
+
+  const activeCert = isLibrengGamot && librengGamotRecord ? librengGamotRecord : certificate;
+  const librengGamotMedicines = (() => {
+    if (!isLibrengGamot) return [];
+    try {
+      const rawDetails = activeCert?.details;
+      const parsed =
+        typeof rawDetails === "string"
+          ? JSON.parse(rawDetails)
+          : rawDetails || {};
+      return Array.isArray(parsed.medicines) ? parsed.medicines : [];
+    } catch {
+      return [];
+    }
+  })();
 
   const handleStartEdit = async () => {
     setLoadingEdit(true);
@@ -971,6 +1026,16 @@ function CertificateDetailsModal({ certificate, currentUser, onClose, onUpdated,
         businessName: parsedDetails.businessName || "",
         natureOfBusiness: parsedDetails.natureOfBusiness || "",
         businessAddress: parsedDetails.businessAddress || "",
+        medicines: Array.from({ length: 5 }, (_, idx) => {
+          const existing = Array.isArray(parsedDetails.medicines)
+            ? parsedDetails.medicines[idx]
+            : null;
+          return {
+            slot: idx + 1,
+            name: existing?.name || "",
+            quantity: existing?.quantity ? String(existing.quantity) : "",
+          };
+        }),
       });
       setIsEditing(true);
     } catch {
@@ -1003,6 +1068,27 @@ function CertificateDetailsModal({ certificate, currentUser, onClose, onUpdated,
           natureOfBusiness: editData.natureOfBusiness,
           businessAddress: editData.businessAddress,
         };
+      } else if (isLibrengGamot) {
+        const cleanedMedicines = Array.isArray(editData.medicines)
+          ? editData.medicines
+              .filter((m) => m?.name && parseInt(m.quantity, 10) > 0)
+              .map((m, idx) => ({
+                slot: idx + 1,
+                name: String(m.name).trim(),
+                quantity: parseInt(m.quantity, 10) || 1,
+              }))
+          : [];
+        payload.details = {
+          ...loadedDetails,
+          medicines: cleanedMedicines,
+        };
+        payload.purpose = (
+          cleanedMedicines.length > 0
+            ? `LIBRENG GAMOT: ${cleanedMedicines
+                .map((m) => `${m.name} (${m.quantity})`)
+                .join(", ")}`
+            : "LIBRENG GAMOT REQUEST"
+        ).toUpperCase();
       }
       const res = await fetch(`${API_URL}/certificates/${certificate.id}`, {
         method: "PUT",
@@ -1016,6 +1102,9 @@ function CertificateDetailsModal({ certificate, currentUser, onClose, onUpdated,
       if (!res.ok || !json.success) {
         toast.error(json.message || "Failed to update request");
         return;
+      }
+      if (isLibrengGamot && json.data) {
+        setLibrengGamotRecord(json.data);
       }
       toast.success("Request updated successfully");
       setIsEditing(false);
@@ -1086,7 +1175,9 @@ function CertificateDetailsModal({ certificate, currentUser, onClose, onUpdated,
               </div>
               <div>
                 <p className="text-[9px] font-black text-amber-400 uppercase tracking-[0.2em] mb-0.5">Republic of the Philippines · {getTypeLabel(certificate.certificate_type)}</p>
-                <h2 className="text-sm sm:text-base font-black text-white uppercase tracking-tight leading-none">Certificate Details</h2>
+                <h2 className="text-sm sm:text-base font-black text-white uppercase tracking-tight leading-none">
+                  {isLibrengGamot ? "Libreng Gamot Details" : "Certificate Details"}
+                </h2>
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -1139,11 +1230,15 @@ function CertificateDetailsModal({ certificate, currentUser, onClose, onUpdated,
                   </span>
                 </div>
                 <div className="space-y-0.5">
-                  <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Certificate Type</span>
+                  <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
+                    {isLibrengGamot ? "Request Type" : "Certificate Type"}
+                  </span>
                   <span className="text-xs sm:text-sm text-slate-900 font-bold uppercase tracking-tight block truncate">{getTypeLabel(certificate.certificate_type)}</span>
                 </div>
                 <div className="space-y-0.5">
-                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-0.5">Reference No.</p>
+                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-0.5">
+                    {isLibrengGamot ? "Control No." : "Reference No."}
+                  </p>
                   <p className="text-xs sm:text-sm font-mono font-bold text-blue-600 truncate">{certificate.reference_number}</p>
                 </div>
                 <div className="space-y-0.5">
@@ -1283,47 +1378,149 @@ function CertificateDetailsModal({ certificate, currentUser, onClose, onUpdated,
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
                     <div className="col-span-1 sm:col-span-2">
                       <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wider mb-1">Full Name</p>
-                      <p className="font-bold text-slate-900 uppercase text-sm sm:text-base tracking-tight">{certificate.applicant_name || certificate.full_name || 'NOT RECORDED'}</p>
+                      <p className="font-bold text-slate-900 uppercase text-sm sm:text-base tracking-tight">{activeCert.applicant_name || activeCert.full_name || 'NOT RECORDED'}</p>
                     </div>
                     <div className="col-span-1">
                       <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wider mb-1">Contact Number</p>
-                      <p className="font-semibold text-slate-900 text-xs sm:text-sm font-sans">{certificate.contact_number || 'NOT RECORDED'}</p>
+                      <p className="font-semibold text-slate-900 text-xs sm:text-sm font-sans">{activeCert.contact_number || 'NOT RECORDED'}</p>
                     </div>
                     <div className="col-span-1">
                       <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wider mb-1">Age / Sex</p>
-                      <p className="font-semibold text-slate-900 text-xs sm:text-sm uppercase">{certificate.age || '-'} / {certificate.sex || '-'}</p>
+                      <p className="font-semibold text-slate-900 text-xs sm:text-sm uppercase">{activeCert.age || activeCert.residents?.age || '-'} / {activeCert.sex || activeCert.residents?.gender || activeCert.residents?.sex || '-'}</p>
                     </div>
-                    {(certificate.email || certificate.residents?.email) && (
+                    {(activeCert.email || activeCert.residents?.email) && (
                       <div className="col-span-1 sm:col-span-2">
                         <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wider mb-1">Email Address</p>
-                        <p className="font-semibold text-slate-900 text-xs sm:text-sm">{certificate.email || certificate.residents?.email}</p>
+                        <p className="font-semibold text-slate-900 text-xs sm:text-sm">{activeCert.email || activeCert.residents?.email}</p>
                       </div>
                     )}
                     <div className="col-span-1 sm:col-span-2">
                       <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wider mb-1">Residential Address</p>
-                      <p className="font-medium text-slate-800 text-xs sm:text-sm uppercase leading-relaxed">{certificate.address || 'NOT RECORDED'}</p>
+                      <p className="font-medium text-slate-800 text-xs sm:text-sm uppercase leading-relaxed">{activeCert.address || activeCert.residents?.residential_address || 'NOT RECORDED'}</p>
                     </div>
                   </div>
                 )}
               </div>
 
               <div className="space-y-4 sm:space-y-6">
-                {/* Purpose */}
+                {/* Purpose / Requested Gamot */}
                 <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm h-full flex flex-col">
-                  <div className="border-l-4 border-slate-700 pl-3 mb-4">
+                  <div className={`border-l-4 ${isLibrengGamot ? "border-emerald-600" : "border-slate-700"} pl-3 mb-4`}>
                     <h3 className="font-bold text-slate-900 flex items-center gap-2 text-xs uppercase tracking-wider">
-                      <FileCheck className="w-4 h-4 text-slate-600" />
-                      Request Purpose
+                      <FileCheck className={`w-4 h-4 ${isLibrengGamot ? "text-emerald-600" : "text-slate-600"}`} />
+                      {isLibrengGamot ? "Requested Gamot (Medicines)" : "Request Purpose"}
                     </h3>
                   </div>
                   <div className="flex-1">
-                    {isEditing ? (
+                    {isEditing && isLibrengGamot ? (
+                      <div className="space-y-2.5">
+                        <div className="grid grid-cols-12 gap-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider px-1">
+                          <div className="col-span-8">Medicine</div>
+                          <div className="col-span-4">Quantity</div>
+                        </div>
+                        {(editData.medicines || []).map((row, idx) => {
+                          const options =
+                            row.name &&
+                            !DEFAULT_LIBRENG_GAMOT_MEDICINES.includes(row.name)
+                              ? [row.name, ...DEFAULT_LIBRENG_GAMOT_MEDICINES]
+                              : DEFAULT_LIBRENG_GAMOT_MEDICINES;
+                          return (
+                            <div
+                              key={row.slot || idx}
+                              className="grid grid-cols-12 gap-2 items-center"
+                            >
+                              <div className="col-span-8">
+                                <select
+                                  value={row.name || ""}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setEditData((prev) => ({
+                                      ...prev,
+                                      medicines: (prev.medicines || []).map(
+                                        (m, i) =>
+                                          i === idx
+                                            ? {
+                                                ...m,
+                                                name: val,
+                                                quantity: val
+                                                  ? m.quantity || "1"
+                                                  : "",
+                                              }
+                                            : m,
+                                      ),
+                                    }));
+                                  }}
+                                  className="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs font-semibold bg-white focus:ring-2 focus:ring-emerald-500"
+                                >
+                                  <option value="">
+                                    -- Medicine {idx + 1} --
+                                  </option>
+                                  {options.map((med) => (
+                                    <option key={med} value={med}>
+                                      {med}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div className="col-span-4">
+                                <input
+                                  type="number"
+                                  min="1"
+                                  max="999"
+                                  value={row.quantity || ""}
+                                  disabled={!row.name}
+                                  onChange={(e) => {
+                                    const val = e.target.value.replace(
+                                      /[^0-9]/g,
+                                      "",
+                                    );
+                                    setEditData((prev) => ({
+                                      ...prev,
+                                      medicines: (prev.medicines || []).map(
+                                        (m, i) =>
+                                          i === idx ? { ...m, quantity: val } : m,
+                                      ),
+                                    }));
+                                  }}
+                                  placeholder="Qty"
+                                  className="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs font-bold text-center disabled:bg-slate-100 disabled:text-slate-400 focus:ring-2 focus:ring-emerald-500"
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : isEditing ? (
                       <textarea
                         rows={4}
                         value={editData.purpose}
                         onChange={(e) => setEditData((p) => ({ ...p, purpose: e.target.value }))}
                         className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-medium uppercase"
                       />
+                    ) : isLibrengGamot ? (
+                      loadingLibrengGamot ? (
+                        <p className="text-xs text-slate-400 italic">Loading requested medicines...</p>
+                      ) : librengGamotMedicines.length > 0 ? (
+                        <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                          {librengGamotMedicines.map((med, idx) => (
+                            <div
+                              key={`${med.name}-${idx}`}
+                              className="flex items-center justify-between px-3.5 py-2.5 text-xs bg-slate-50/70"
+                            >
+                              <span className="font-bold text-slate-800">
+                                {idx + 1}. {med.name}
+                              </span>
+                              <span className="px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-black">
+                                Qty: {med.quantity}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs sm:text-sm text-slate-800 font-medium uppercase leading-relaxed border-l-2 border-emerald-200 pl-3 py-1.5 bg-emerald-50/40 rounded-r-lg">
+                          {activeCert?.purpose || "NO MEDICINES RECORDED"}
+                        </p>
+                      )
                     ) : (
                       <p className="text-xs sm:text-sm text-slate-800 font-medium uppercase leading-relaxed border-l-2 border-slate-200 pl-3 py-1.5 italic bg-slate-50 rounded-r-lg">
                         {certificate.purpose || 'NOT SPECIFIED'}

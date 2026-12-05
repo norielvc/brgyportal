@@ -133,6 +133,7 @@ export default async function handler(req, res) {
     educational_assistance: "EA",
     certification_same_person: "SP",
     barangay_cohabitation: "CH",
+    libreng_gamot: "LG",
     same_person: "SP",
     cohabitation: "CH",
   };
@@ -349,7 +350,15 @@ export default async function handler(req, res) {
           ? "BUSINESS PERMIT / CLEARANCE"
           : canonicalType === "business_closure"
             ? "BUSINESS CLOSURE"
-            : ""),
+            : canonicalType === "libreng_gamot"
+              ? (Array.isArray(formData.medicines) && formData.medicines.length > 0
+                  ? `LIBRENG GAMOT: ${formData.medicines
+                      .filter((m) => m?.name && Number(m?.quantity) > 0)
+                      .map((m) => `${String(m.name).trim()} (${Number(m.quantity)})`)
+                      .join(", ")}`
+                  : "LIBRENG GAMOT REQUEST"
+                ).toUpperCase()
+              : ""),
       date_of_birth: formData.dateOfBirth || null,
       place_of_birth: formData.placeOfBirth?.toUpperCase() || "",
       resident_id: formData.residentId || null,
@@ -437,6 +446,20 @@ export default async function handler(req, res) {
               since_year: String(formData.residentSinceYear).trim(),
               sinceYear: String(formData.residentSinceYear).trim(),
               resident_since_year: String(formData.residentSinceYear).trim(),
+            }
+          : {}),
+        // Libreng Gamot — medicines list
+        ...(canonicalType === "libreng_gamot"
+          ? {
+              medicines: Array.isArray(formData.medicines)
+                ? formData.medicines
+                    .filter((m) => m?.name && Number(m?.quantity) > 0)
+                    .map((m, idx) => ({
+                      slot: idx + 1,
+                      name: String(m.name).trim(),
+                      quantity: parseInt(m.quantity, 10) || 1,
+                    }))
+                : [],
             }
           : {}),
         // Others

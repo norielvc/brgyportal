@@ -42,6 +42,7 @@ const TYPE_LABELS = {
   certification_same_person: "Certificate of Same Person",
   same_person: "Certificate of Same Person",
   medico_legal: "Medico Legal Certification",
+  libreng_gamot: "Libreng Gamot",
 };
 
 const STATUS_CONFIG = {

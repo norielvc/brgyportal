@@ -12,7 +12,8 @@ export const TENANT_STAFF_READ_ROLES = [
 export async function requireTenantStaffRead(req, res, authenticateToken) {
   const user = await authenticateToken(req, res);
   if (!user) return null;
-  if (!TENANT_STAFF_READ_ROLES.includes(user.role)) {
+  const role = String(user.role || "").toLowerCase();
+  if (!TENANT_STAFF_READ_ROLES.includes(role)) {
     res.status(403).json({ success: false, message: "Access denied" });
     return null;
   }
@@ -22,7 +23,8 @@ export async function requireTenantStaffRead(req, res, authenticateToken) {
 export async function requireTenantAdmin(req, res, authenticateToken) {
   const user = await authenticateToken(req, res);
   if (!user) return null;
-  if (!["admin", "superadmin", "captain"].includes(user.role)) {
+  const role = String(user.role || "").toLowerCase();
+  if (!["admin", "superadmin", "captain"].includes(role)) {
     res.status(403).json({ success: false, message: "Admin access required" });
     return null;
   }

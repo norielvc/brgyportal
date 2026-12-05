@@ -27,6 +27,7 @@ import {
   ftjsQueryToPreviewTab,
   workflowHistoryUrl,
 } from "@/lib/certificateApi";
+import { DEFAULT_LIBRENG_GAMOT_MEDICINES } from "@/lib/librengGamotConfig";
 import {
   FileText,
   Search,
@@ -230,6 +231,21 @@ function buildCertificateEditFormState(request) {
         businessAddress: details.businessAddress || "",
         closureDate: formatDateForInput(details.closureDate) || "",
         closureReason: details.closureReason || "",
+      }
+      : {}),
+    ...(String(request?.certificate_type || "").toLowerCase() ===
+      "libreng_gamot"
+      ? {
+        medicines: Array.from({ length: 5 }, (_, idx) => {
+          const existing = Array.isArray(details.medicines)
+            ? details.medicines[idx]
+            : null;
+          return {
+            slot: idx + 1,
+            name: existing?.name || "",
+            quantity: existing?.quantity ? String(existing.quantity) : "",
+          };
+        }),
       }
       : {}),
   };
@@ -515,6 +531,7 @@ const TYPE_OPTIONS = [
   { value: "business_closure", label: "Business Closure" },
   { value: "certification_same_person", label: "Same Person" },
   { value: "medico_legal", label: "Medico Legal" },
+  { value: "libreng_gamot", label: "Libreng Gamot" },
 ];
 
 const STEP_OPTIONS = [
@@ -4329,6 +4346,7 @@ function RequestDetailsModal({
       businessAddress: businessAddressFromForm,
       closureDate: closureDateFromForm,
       closureReason: closureReasonFromForm,
+      medicines: medicinesFromForm,
       ...sanitizedWithoutSinceYear
     } = sanitized;
 
@@ -4358,21 +4376,43 @@ function RequestDetailsModal({
         ...prevDetails,
         ...(request.certificate_type === "business_permit"
           ? {
-              ownerFullName: String(combinedName || "").trim().toUpperCase(),
-              ownerAddress: String(sanitized.address || "").trim().toUpperCase(),
-              contactNumber: String(sanitized.contact_number || "").trim(),
-            }
+            ownerFullName: String(combinedName || "").trim().toUpperCase(),
+            ownerAddress: String(sanitized.address || "").trim().toUpperCase(),
+            contactNumber: String(sanitized.contact_number || "").trim(),
+          }
           : {}),
         businessName: String(businessNameFromForm || "").trim().toUpperCase(),
         natureOfBusiness: String(natureOfBusinessFromForm || "").trim().toUpperCase(),
         businessAddress: String(businessAddressFromForm || "").trim().toUpperCase(),
         ...(request.certificate_type === "business_closure"
           ? {
-              closureDate: closureDateFromForm || null,
-              closureReason: String(closureReasonFromForm || "").trim(),
-            }
+            closureDate: closureDateFromForm || null,
+            closureReason: String(closureReasonFromForm || "").trim(),
+          }
           : {}),
       };
+    } else if (request.certificate_type === "libreng_gamot") {
+      const prevDetails = parseRequestDetails(request);
+      const cleanedMedicines = Array.isArray(medicinesFromForm)
+        ? medicinesFromForm
+            .filter((m) => m?.name && parseInt(m.quantity, 10) > 0)
+            .map((m, idx) => ({
+              slot: idx + 1,
+              name: String(m.name).trim(),
+              quantity: parseInt(m.quantity, 10) || 1,
+            }))
+        : [];
+      payload.details = {
+        ...prevDetails,
+        medicines: cleanedMedicines,
+      };
+      payload.purpose = (
+        cleanedMedicines.length > 0
+          ? `LIBRENG GAMOT: ${cleanedMedicines
+              .map((m) => `${m.name} (${m.quantity})`)
+              .join(", ")}`
+          : "LIBRENG GAMOT REQUEST"
+      ).toUpperCase();
     }
 
     dateFields.forEach((field) => {
@@ -4522,6 +4562,7 @@ function RequestDetailsModal({
                 </button>
               </>
             )}
+            {request.certificate_type !== "libreng_gamot" && (
             <button
               onClick={() => setShowPdfPreview(true)}
               className="px-2.5 py-1 bg-white/10 hover:bg-white/15 text-white rounded-full text-[11px] font-semibold flex items-center gap-1 transition-colors border border-white/15"
@@ -4538,6 +4579,7 @@ function RequestDetailsModal({
                   : "Preview PDF"}
               </span>
             </button>
+            )}
             {onDelete && (
               <button
                 type="button"
@@ -5800,6 +5842,131 @@ function RequestDetailsModal({
                         </p>
                       </div>
                     )}
+                  </div>
+                </div>
+              )}
+
+              {request.certificate_type === "libreng_gamot" && !isEditing && (
+                <div className="bg-white rounded-2xl border border-emerald-200 shadow-sm p-3.5">
+                  <div className="flex items-center gap-2 mb-3">
+                    <div className="w-6 h-6 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs font-bold">
+                      Rx
+                    </div>
+                    <h3 className="text-xs font-semibold text-slate-900">
+                      Libreng Gamot — Requested Medicines
+                    </h3>
+                  </div>
+                  {Array.isArray(additionalDetails?.medicines) &&
+                    additionalDetails.medicines.length > 0 ? (
+                    <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
+                      {additionalDetails.medicines.map((med, idx) => (
+                        <div
+                          key={`${med.name}-${idx}`}
+                          className="flex items-center justify-between px-3 py-2 text-xs bg-slate-50/50"
+                        >
+                          <span className="font-semibold text-slate-800">
+                            {idx + 1}. {med.name}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold">
+                            Qty: {med.quantity}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500">
+                      {request.purpose || "No medicine items recorded."}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {request.certificate_type === "libreng_gamot" && isEditing && (
+                <div className="bg-white rounded-2xl border border-emerald-200 shadow-sm p-3.5">
+                  <div className="flex items-center gap-2 mb-3">
+                    <div className="w-6 h-6 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs font-bold">
+                      Rx
+                    </div>
+                    <h3 className="text-xs font-semibold text-slate-900">
+                      Edit Libreng Gamot — Requested Medicines
+                    </h3>
+                  </div>
+                  <div className="grid grid-cols-12 gap-2 text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1.5 px-1">
+                    <div className="col-span-8">Medicine</div>
+                    <div className="col-span-4">Quantity</div>
+                  </div>
+                  <div className="space-y-2">
+                    {(editFormData.medicines || []).map((row, idx) => {
+                      const options =
+                        row.name &&
+                        !DEFAULT_LIBRENG_GAMOT_MEDICINES.includes(row.name)
+                          ? [row.name, ...DEFAULT_LIBRENG_GAMOT_MEDICINES]
+                          : DEFAULT_LIBRENG_GAMOT_MEDICINES;
+                      return (
+                        <div
+                          key={row.slot || idx}
+                          className="grid grid-cols-12 gap-2 items-center"
+                        >
+                          <div className="col-span-8">
+                            <select
+                              value={row.name || ""}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setEditFormData((prev) => ({
+                                  ...prev,
+                                  medicines: (prev.medicines || []).map(
+                                    (m, i) =>
+                                      i === idx
+                                        ? {
+                                            ...m,
+                                            name: val,
+                                            quantity: val
+                                              ? m.quantity || "1"
+                                              : "",
+                                          }
+                                        : m,
+                                  ),
+                                }));
+                              }}
+                              className="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg text-xs font-semibold bg-white focus:ring-2 focus:ring-emerald-500"
+                            >
+                              <option value="">
+                                -- Medicine {idx + 1} --
+                              </option>
+                              {options.map((med) => (
+                                <option key={med} value={med}>
+                                  {med}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="col-span-4">
+                            <input
+                              type="number"
+                              min="1"
+                              max="999"
+                              value={row.quantity || ""}
+                              disabled={!row.name}
+                              onChange={(e) => {
+                                const val = e.target.value.replace(
+                                  /[^0-9]/g,
+                                  "",
+                                );
+                                setEditFormData((prev) => ({
+                                  ...prev,
+                                  medicines: (prev.medicines || []).map(
+                                    (m, i) =>
+                                      i === idx ? { ...m, quantity: val } : m,
+                                  ),
+                                }));
+                              }}
+                              placeholder="Qty"
+                              className="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-center disabled:bg-gray-100 disabled:text-gray-400 focus:ring-2 focus:ring-emerald-500"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -11311,11 +11478,10 @@ function ClearancePreviewForRequests({
                         </div>
                         <span className="font-bold mr-4">:</span>
                         <span
-                          className={`flex-1 ${
-                            isBoldRow
-                              ? "font-bold uppercase text-black"
-                              : "font-normal text-black"
-                          }`}
+                          className={`flex-1 ${isBoldRow
+                            ? "font-bold uppercase text-black"
+                            : "font-normal text-black"
+                            }`}
                         >
                           {isBoldRow
                             ? String(value || "").toUpperCase()
@@ -11362,15 +11528,6 @@ function ClearancePreviewForRequests({
                                       effectiveCaptain?.created_at || Date.now(),
                                     ).toLocaleDateString("en-US")}
                                   </span>
-                                  <span>
-                                    {new Date(
-                                      effectiveCaptain?.created_at || Date.now(),
-                                    ).toLocaleTimeString("en-US", {
-                                      hour: "2-digit",
-                                      minute: "2-digit",
-                                      hour12: true,
-                                    })}
-                                  </span>
                                 </div>
                               </>
                             )}
@@ -11382,1855 +11539,1855 @@ function ClearancePreviewForRequests({
                             </p>
                           </div>
                         </div>
-                        <div className="relative flex items-center z-10 w-full mb-2 mt-1">
-                          <div className="flex flex-col">
-                            <p className="text-[13px] font-bold shrink-0 leading-tight text-gray-900 uppercase tracking-tight">
-                              {detectedRole || "BARANGAY CHAIRMAN"}
-                            </p>
-                            {uniqueProcessorCodes && (
-                              <p className="text-[9px] font-bold text-gray-500 mt-0.5 shrink-0 leading-tight">
-                                {uniqueProcessorCodes}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="text-right flex flex-col items-end pb-2">
-                      <div className="px-4 py-2 text-left min-w-[215px]">
-                        <p className="font-semibold text-center text-gray-900 text-[12px] mb-1">
-                          Details of Payment:
-                        </p>
-                        <div className="grid grid-cols-[95px_10px_1fr] gap-y-0.5 text-[12px] text-black">
-                          <span>OR No.</span>
-                          <span>:</span>
-                          <span className="font-medium">
-                            {orData?.or_number || additionalDetails?.or_number || ""}
-                          </span>
-                          <span>Amount Paid</span>
-                          <span>:</span>
-                          <span className="font-medium">
-                            {(() => {
-                              const rawAmount =
-                                orData?.amount != null && orData?.amount !== ""
-                                  ? orData.amount
-                                  : additionalDetails?.or_amount ??
-                                    additionalDetails?.amount;
-                              return rawAmount != null && rawAmount !== ""
-                                ? `Php. ${Number(rawAmount).toLocaleString(
-                                    undefined,
-                                    {
-                                      minimumFractionDigits: 0,
-                                      maximumFractionDigits: 2,
-                                    },
-                                  )}`
-                                : "";
-                            })()}
-                          </span>
-                          <span>BC Control No.</span>
-                          <span>:</span>
-                          <span className="font-medium">
-                            {orData?.control_number || additionalDetails?.bc_control_number || ""}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ) : isBusinessClearanceDoc ? (
-                <div className="w-full max-w-full text-[13px] text-left leading-snug px-1 sm:px-2">
-                  <h2
-                    className="text-center font-bold uppercase mb-3.5 tracking-tight"
-                    style={{ color: "#000000", fontSize: "23px" }}
-                  >
-                    <span>BARANGAY BUSINESS CLEARANCE</span>
-                  </h2>
-
-                  <div className="mb-4 font-bold text-gray-900 uppercase text-[14px]">
-                    TO WHOM IT MAY CONCERN:
-                  </div>
-
-                  <div className="mb-5 leading-relaxed text-gray-800">
-                    This is to certify that below business / trade name as
-                    described herein applying for:
-                  </div>
-
-                  <div className="flex gap-14 justify-start mb-5 font-bold">
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-5 h-5 border-2 border-black flex items-center justify-center shrink-0 text-black">
-                        {additionalDetails.clearanceType !== "renewal" ? (
-                          <svg
-                            viewBox="0 0 24 24"
-                            className="w-3.5 h-3.5"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="3.2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <polyline points="20 6 9 17 4 12" />
-                          </svg>
-                        ) : null}
-                      </span>
-                      <span className="text-[13px]">New Business Clearance</span>
-                    </div>
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-5 h-5 border-2 border-black flex items-center justify-center shrink-0 text-black">
-                        {additionalDetails.clearanceType === "renewal" ? (
-                          <svg
-                            viewBox="0 0 24 24"
-                            className="w-3.5 h-3.5"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="3.2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <polyline points="20 6 9 17 4 12" />
-                          </svg>
-                        ) : null}
-                      </span>
-                      <span className="text-[13px]">
-                        Renewal of Existing Business Clearance
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2 mb-6">
-                    {[
-                      [
-                        "Name of Owner",
-                        request.ownerFullName ||
-                        additionalDetails.ownerFullName ||
-                        formData.fullName,
-                      ],
-                      [
-                        "Owner's Address",
-                        request.ownerAddress ||
-                        additionalDetails.ownerAddress ||
-                        stripProvinceOf(formData.address),
-                      ],
-                      [
-                        "Business / Trade Name",
-                        request.businessName ||
-                        additionalDetails.businessName ||
-                        "N/A",
-                      ],
-                      [
-                        "Business Address",
-                        request.businessAddress ||
-                        additionalDetails.businessAddress ||
-                        "N/A",
-                      ],
-                      [
-                        "Nature of Business",
-                        request.natureOfBusiness ||
-                        additionalDetails.natureOfBusiness ||
-                        "N/A",
-                      ],
-                    ].map(([label, value], idx) => (
-                      <div key={idx} className="flex items-start">
-                        <div className="w-48 shrink-0 font-bold text-gray-900 whitespace-nowrap">
-                          {label}
-                        </div>
-                        <span className="font-bold mr-4">:</span>
-                        <span className="flex-1 font-bold uppercase text-black">
-                          {String(value || "").toUpperCase()}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="mb-5 leading-relaxed text-black font-normal text-[13px] text-justify">
-                    The subject business establishment upon occular visit /
-                    inspection conducted by this office jointly with Sangguniang
-                    Barangay Committees on Health, Environment and Finance and
-                    Barangay Treasurer found to be compliant and in confirmity
-                    with the existing barangay ordinances, rules and regulations
-                    as applicable for this nature of business being applied for
-                    clearance.
-                  </div>
-
-                  <div className="mb-5 leading-relaxed text-black font-normal text-[13px] text-justify">
-                    In view of the above, this office poses no objection for the
-                    issuance of further permits as necessary for the conduct of
-                    above business activity including Mayor&apos;s Permit, etc.
-                  </div>
-
-                  <div className="mb-4 leading-relaxed text-black font-normal text-[13px]">
-                    Issued this {issuedDate} at Barangay Iba O&apos; Este,
-                    Calumpit, Bulacan.
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-6 mt-6 items-start">
-                    <div className="text-left pt-2 cert-captain-signature-block">
-                      <div className="relative flex items-start justify-between gap-4 mb-24">
-                        <p className="font-bold text-[14px] shrink-0 relative top-[2.5em] text-gray-900">
-                          TRULY YOURS,
-                        </p>
-                      </div>
-                      <div className="relative inline-block">
-                        <div className="flex items-center gap-1 relative z-10">
-                          <div className="relative">
-                            {signatureOnBusinessClearance && (
-                              <>
-                                <div
-                                  className="absolute left-1/2 top-1/2 -translate-x-[58%] -translate-y-[64%] w-[26rem] h-56 pointer-events-none flex items-center justify-center z-20"
-                                  style={{ mixBlendMode: "multiply" }}
-                                >
-                                  <img
-                                    src={signatureOnBusinessClearance}
-                                    className="w-full h-full object-contain"
-                                    alt="Chairman signature"
-                                  />
-                                </div>
-                                <div className="absolute left-[70%] top-0 -translate-y-[140%] text-[5px] text-gray-400 whitespace-nowrap opacity-70 font-medium z-30 flex flex-col leading-tight border-l border-gray-300 pl-1">
-                                  <span className="font-bold text-gray-500">
-                                    {captainName}
-                                  </span>
-                                  <span>
-                                    {new Date(
-                                      businessPermitFinalCaptainApproval?.created_at ||
-                                      effectiveCaptain?.created_at ||
-                                      Date.now(),
-                                    ).toLocaleDateString("en-US")}
-                                  </span>
-                                  <span>
-                                    {new Date(
-                                      businessPermitFinalCaptainApproval?.created_at ||
-                                      effectiveCaptain?.created_at ||
-                                      Date.now(),
-                                    ).toLocaleTimeString("en-US", {
-                                      hour: "2-digit",
-                                      minute: "2-digit",
-                                      hour12: true,
-                                    })}
-                                  </span>
-                                </div>
-                              </>
-                            )}
-                            <p
-                              className="uppercase font-bold mb-0 whitespace-nowrap relative z-10 text-black"
-                              style={{ fontSize: "18px" }}
-                            >
-                              {captainName}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="relative flex items-center z-10 w-full mb-2 mt-1">
-                          <div className="flex flex-col">
-                            <p className="text-[13px] font-bold shrink-0 leading-tight text-gray-900 uppercase tracking-tight">
-                              {detectedRole || "BARANGAY CHAIRMAN"}
-                            </p>
-                            {hasBusinessPermitClearanceChairmanApproval &&
-                              uniqueProcessorCodes && (
-                                <p className="text-[9px] font-bold text-gray-500 mt-0.5 shrink-0 leading-tight">
-                                  {uniqueProcessorCodes}
+                            <div className="relative flex items-center z-10 w-full mb-2 mt-1">
+                              <div className="flex flex-col">
+                                <p className="text-[13px] font-bold shrink-0 leading-tight text-gray-900 uppercase tracking-tight">
+                                  {detectedRole || "BARANGAY CHAIRMAN"}
                                 </p>
-                              )}
+                                {uniqueProcessorCodes && (
+                                  <p className="text-[9px] font-bold text-gray-500 mt-0.5 shrink-0 leading-tight">
+                                    {uniqueProcessorCodes}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="text-right flex flex-col items-end pb-2">
+                          <div className="px-4 py-2 text-left min-w-[215px]">
+                            <p className="font-semibold text-center text-gray-900 text-[12px] mb-1">
+                              Details of Payment:
+                            </p>
+                            <div className="grid grid-cols-[95px_10px_1fr] gap-y-0.5 text-[12px] text-black">
+                              <span>OR No.</span>
+                              <span>:</span>
+                              <span className="font-medium">
+                                {orData?.or_number || additionalDetails?.or_number || ""}
+                              </span>
+                              <span>Amount Paid</span>
+                              <span>:</span>
+                              <span className="font-medium">
+                                {(() => {
+                                  const rawAmount =
+                                    orData?.amount != null && orData?.amount !== ""
+                                      ? orData.amount
+                                      : additionalDetails?.or_amount ??
+                                      additionalDetails?.amount;
+                                  return rawAmount != null && rawAmount !== ""
+                                    ? `Php. ${Number(rawAmount).toLocaleString(
+                                      undefined,
+                                      {
+                                        minimumFractionDigits: 0,
+                                        maximumFractionDigits: 2,
+                                      },
+                                    )}`
+                                    : "";
+                                })()}
+                              </span>
+                              <span>BC Control No.</span>
+                              <span>:</span>
+                              <span className="font-medium">
+                                {orData?.control_number || additionalDetails?.bc_control_number || ""}
+                              </span>
+                            </div>
                           </div>
                         </div>
                       </div>
                     </div>
+                    ) : isBusinessClearanceDoc ? (
+                    <div className="w-full max-w-full text-[13px] text-left leading-snug px-1 sm:px-2">
+                      <h2
+                        className="text-center font-bold uppercase mb-3.5 tracking-tight"
+                        style={{ color: "#000000", fontSize: "23px" }}
+                      >
+                        <span>BARANGAY BUSINESS CLEARANCE</span>
+                      </h2>
 
-                    <div className="text-right flex flex-col items-end">
-                      <p className="font-bold mb-3 text-black uppercase tracking-tight text-[14px]">
-                        <span className="inline-flex flex-col items-end">
-                          <span>DETAILS OF PAYMENT</span>
-                          <span className="h-[2px] w-full bg-black mt-1" />
-                        </span>
-                      </p>
-                      <div className="grid grid-cols-[135px_10px_115px] gap-x-1 gap-y-1.5 text-right text-black font-normal text-[13px]">
-                        <span>OR NO.</span>
-                        <span>:</span>
-                        <span className="text-left pl-2 font-bold">
-                          {orData?.or_number ||
-                            additionalDetails?.or_number ||
-                            ""}
-                        </span>
-
-                        <span>Amount Paid</span>
-                        <span>:</span>
-                        <span className="text-left pl-2 font-bold">
-                          {orData?.amount != null && orData?.amount !== ""
-                            ? `₱${Number(orData.amount).toLocaleString(
-                              undefined,
-                              {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              },
-                            )}`
-                            : ""}
-                        </span>
-
-                        <span>BC Control No.</span>
-                        <span>:</span>
-                        <span className="text-left pl-2 font-bold">
-                          {orData?.control_number ||
-                            additionalDetails?.bc_control_number ||
-                            ""}
-                        </span>
+                      <div className="mb-4 font-bold text-gray-900 uppercase text-[14px]">
+                        TO WHOM IT MAY CONCERN:
                       </div>
-                    </div>
-                  </div>
-                </div>
-              ) : isBusinessPermit ? (
-                <div className="inspection-legal-sheet w-full text-[11px] leading-snug">
-                  <h2
-                    className="text-center font-bold uppercase mb-1 tracking-wide"
-                    style={{
-                      color: "#880000",
-                      fontSize: "13px",
-                      letterSpacing: "0.04em",
-                    }}
-                  >
-                    PHYSICAL INSPECTION &amp; PREPARATION FORM
-                  </h2>
 
-                  {/* Application Info Table */}
-                  <table className="w-full border-collapse border border-black mb-4 font-bold">
-                    <tbody>
-                      <tr>
-                        <td className="border border-black p-1.5 w-[35%]">
-                          TYPE OF PERMIT
-                        </td>
-                        <td
-                          className="border border-black p-1.5 text-center font-bold text-red-700 uppercase"
-                          colSpan="2"
-                        >
-                          {additionalDetails?.clearanceType === "renewal"
-                            ? "RENEWAL"
-                            : "NEW PERMIT"}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="border border-black p-1.5 w-[35%]">
-                          DATE OF APPLICATION AND NO.
-                        </td>
-                        <td className="border border-black p-1.5 w-[35%] font-normal">
-                          {request.applicationDate
-                            ? new Date(
-                              request.applicationDate,
-                            ).toLocaleDateString("en-US")
-                            : request.created_at
-                              ? new Date(
-                                request.created_at,
-                              ).toLocaleDateString("en-US")
-                              : ""}
-                        </td>
-                        <td className="border border-black p-1.5 w-[30%] text-center text-red-700 font-bold">
-                          {request.reference_number ||
-                            request.applicationNo ||
-                            additionalDetails?.applicationNo ||
-                            ""}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="border border-black p-1.5" colSpan="3">
-                          OWNER'S DETAILS
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="border border-black p-1.5 font-normal">
-                          FULL NAME
-                        </td>
-                        <td
-                          className="border border-black p-1.5 font-bold"
-                          colSpan="2"
-                        >
-                          {formData.fullName ||
+                      <div className="mb-5 leading-relaxed text-gray-800">
+                        This is to certify that below business / trade name as
+                        described herein applying for:
+                      </div>
+
+                      <div className="flex gap-14 justify-start mb-5 font-bold">
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-5 h-5 border-2 border-black flex items-center justify-center shrink-0 text-black">
+                            {additionalDetails.clearanceType !== "renewal" ? (
+                              <svg
+                                viewBox="0 0 24 24"
+                                className="w-3.5 h-3.5"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="3.2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <polyline points="20 6 9 17 4 12" />
+                              </svg>
+                            ) : null}
+                          </span>
+                          <span className="text-[13px]">New Business Clearance</span>
+                        </div>
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-5 h-5 border-2 border-black flex items-center justify-center shrink-0 text-black">
+                            {additionalDetails.clearanceType === "renewal" ? (
+                              <svg
+                                viewBox="0 0 24 24"
+                                className="w-3.5 h-3.5"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="3.2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <polyline points="20 6 9 17 4 12" />
+                              </svg>
+                            ) : null}
+                          </span>
+                          <span className="text-[13px]">
+                            Renewal of Existing Business Clearance
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2 mb-6">
+                        {[
+                          [
+                            "Name of Owner",
                             request.ownerFullName ||
-                            additionalDetails.ownerFullName}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="border border-black p-1.5 font-normal">
-                          COMPLETE ADDRESS
-                        </td>
-                        <td
-                          className="border border-black p-1.5 font-bold"
-                          colSpan="2"
-                        >
-                          {stripProvinceOf(formData.address) ||
+                            additionalDetails.ownerFullName ||
+                            formData.fullName,
+                          ],
+                          [
+                            "Owner's Address",
                             request.ownerAddress ||
-                            additionalDetails.ownerAddress}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="border border-black p-1.5 font-normal">
-                          BUSINESS NAME
-                        </td>
-                        <td
-                          className="border border-black p-1.5 font-bold"
-                          colSpan="2"
-                        >
-                          {request.businessName ||
+                            additionalDetails.ownerAddress ||
+                            stripProvinceOf(formData.address),
+                          ],
+                          [
+                            "Business / Trade Name",
+                            request.businessName ||
                             additionalDetails.businessName ||
-                            ""}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="border border-black p-1.5 font-normal">
-                          NATURE OF BUSINESS
-                        </td>
-                        <td
-                          className="border border-black p-1.5 font-bold"
-                          colSpan="2"
-                        >
-                          {request.natureOfBusiness ||
-                            additionalDetails.natureOfBusiness ||
-                            ""}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="border border-black p-1.5 font-normal">
-                          BUSINESS COMPLETE ADDRESS
-                        </td>
-                        <td
-                          className="border border-black p-1.5 font-bold"
-                          colSpan="2"
-                        >
-                          {request.businessAddress ||
+                            "N/A",
+                          ],
+                          [
+                            "Business Address",
+                            request.businessAddress ||
                             additionalDetails.businessAddress ||
-                            ""}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="border border-black p-1.5 font-normal">
-                          CONTACT PERSON / NUMBER
-                        </td>
-                        <td
-                          className="border border-black p-1.5 font-bold"
-                          colSpan="2"
-                        >
-                          {request.contactPerson ||
-                            additionalDetails.contactPerson ||
-                            formData.fullName ||
-                            request.ownerFullName ||
-                            additionalDetails.ownerFullName}{" "}
-                          /{" "}
-                          {request.contact_number ||
-                            request.contactNumber ||
-                            additionalDetails.contactNumber ||
-                            ""}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-
-                  <p className="font-bold mb-1">
-                    A. ACTIONS TAKEN BY INSPECTION COMMITTEE:
-                  </p>
-                  <table className="w-full border-collapse border border-black text-center mb-4">
-                    <thead>
-                      <tr className="font-bold">
-                        <td className="border border-black p-1.5 w-[25%]">
-                          AREAS
-                        </td>
-                        <td className="border border-black p-1.5 w-[35%]">
-                          FINDINGS AND RECOMMENDATIONS
-                        </td>
-                        <td className="border border-black p-1.5 w-[20%]">
-                          DATE OF INSPECTION
-                        </td>
-                        <td className="border border-black p-1.5 w-[20%]">
-                          REMARKS
-                        </td>
-                      </tr>
-                    </thead>
-                    <tbody className="font-bold text-left">
-                      {[
-                        "HEALTH AND SAFETY",
-                        "SANITATION",
-                        "HEALTH HAZARD",
-                        "BUILDING PERMIT",
-                        "FIRE EXIT / HAZARD",
-                        "ENVIRONMENT",
-                        "WASTE MANAGEMENT",
-                        "HAZARDOUS WASTE",
-                        "OTHERS",
-                        "COMPLAINTS, ETC.",
-                      ].map((area, idx) => (
-                        <tr key={idx} className="h-6">
-                          <td className="border border-black p-1 pl-2 text-[10px]">
-                            {area}
-                          </td>
-                          <td className="border border-black p-1 text-[10px] font-normal uppercase">
-                            {inspectionData?.areas?.[area]?.findings || ""}
-                          </td>
-                          <td className="border border-black p-1 text-[10px] font-normal">
-                            {inspectionData?.areas?.[area]?.date || ""}
-                          </td>
-                          <td className="border border-black p-1 text-[10px] font-normal uppercase">
-                            {inspectionData?.areas?.[area]?.remarks || ""}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-
-                  <table className="w-full border-collapse border border-black mb-4 font-bold">
-                    <tbody>
-                      <tr>
-                        <td className="border border-black p-2 w-[40%] align-middle leading-snug">
-                          DATE AND TIME OF VISIT:
-                        </td>
-                        <td className="border border-black p-2 font-normal align-middle">
-                          {inspectionData?.visitDateTime
-                            ? new Date(
-                              inspectionData.visitDateTime,
-                            ).toLocaleString("en-US", {
-                              month: "2-digit",
-                              day: "2-digit",
-                              year: "numeric",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                              hour12: true,
-                            })
-                            : ""}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="border border-black p-2 align-top leading-snug">
-                          NAME OF OWNER / REPRESENTATIVE AND SIGNATURE:
-                        </td>
-                        <td className="border border-black p-2 min-h-[2.25rem] align-middle font-normal uppercase">
-                          {inspectionData?.ownerRepresentative || ""}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-
-                  <p className="font-bold mb-1">B. RECOMMENDING APPROVAL</p>
-                  <table className="w-full border-collapse border border-black text-center mb-8">
-                    <thead>
-                      <tr className="font-bold">
-                        <td className="border border-black p-1.5 w-[30%]">
-                          NAME
-                        </td>
-                        <td className="border border-black p-1.5 w-[30%]">
-                          COMMITTEE
-                        </td>
-                        <td className="border border-black p-1.5 w-[15%]">
-                          DATE
-                        </td>
-                        <td className="border border-black p-1.5 w-[25%]">
-                          SIGNATURE
-                        </td>
-                      </tr>
-                    </thead>
-                    <tbody className="font-bold">
-                      {[
-                        "HEALTH",
-                        "ENVIRONMENT",
-                        "INFRASTRUCTURE",
-                        "PEACE & ORDER",
-                      ].map((committee, idx) => (
-                        <tr key={idx} className="h-8">
-                          <td className="border border-black p-1 text-left pl-2 text-[10px] font-normal">
-                            {inspectionData?.recommendations?.[committee]
-                              ?.name || ""}
-                          </td>
-                          <td className="border border-black p-1 text-[10px]">
-                            {committee}
-                          </td>
-                          <td className="border border-black p-1 text-[10px] font-normal">
-                            {inspectionData?.recommendations?.[committee]
-                              ?.date || ""}
-                          </td>
-                          <td className="border border-black p-1 align-middle">
-                            <div
-                              className="min-h-[1.75rem] w-full"
-                              aria-label="Manual signature"
-                            />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-
-                  <div className="inspection-gap-after-b" aria-hidden />
-
-                  <div className="inspection-approval-receipt-section shrink-0">
-                    <p className="font-bold mb-1">C. APPROVAL</p>
-                    <div className="inspection-gap-after-c-heading" aria-hidden />
-                    <div className="inspection-signatory-receipt-block">
-                      <div className="text-left mb-1 ml-2">
-                        <div className="flex flex-wrap items-end gap-10 relative z-10">
-                          <div className="relative inline-block min-w-[12rem]">
-                            {effectiveSignature && (
-                              <>
-                                <div
-                                  className="absolute left-1/2 top-0 -translate-x-[58%] -translate-y-[65%] w-48 h-14 pointer-events-none flex items-center justify-center z-20"
-                                  style={{ mixBlendMode: "multiply" }}
-                                >
-                                  <img
-                                    src={effectiveSignature}
-                                    className="w-full h-full object-contain"
-                                    alt="Chairman signature"
-                                  />
-                                </div>
-                                <div className="absolute left-[78%] top-0 -translate-y-[125%] text-[5px] text-gray-400 whitespace-nowrap opacity-70 font-medium z-30 flex flex-col leading-tight border-l border-gray-300 pl-1">
-                                  <span className="font-bold text-gray-500">{captainName}</span>
-                                  <span>
-                                    {new Date(
-                                      effectiveCaptain?.created_at || Date.now(),
-                                    ).toLocaleDateString("en-US")}
-                                  </span>
-                                  <span>
-                                    {new Date(
-                                      effectiveCaptain?.created_at || Date.now(),
-                                    ).toLocaleTimeString("en-US", {
-                                      hour: "2-digit",
-                                      minute: "2-digit",
-                                      hour12: true,
-                                    })}
-                                  </span>
-                                </div>
-                              </>
-                            )}
-                            <p
-                              className="uppercase font-bold mb-0 whitespace-nowrap relative z-10"
-                              style={{ fontSize: "15px" }}
-                            >
-                              {captainName}
-                            </p>
-                            <p
-                              className="font-bold leading-tight relative z-10 mt-0.5"
-                              style={{ fontSize: "12px" }}
-                            >
-                              {detectedRole || "BARANGAY CHAIRMAN"}
-                            </p>
-                            {uniqueProcessorCodes && (
-                              <p className="text-[9px] font-bold text-gray-500 mt-0.5 leading-tight">
-                                {uniqueProcessorCodes}
-                              </p>
-                            )}
+                            "N/A",
+                          ],
+                          [
+                            "Nature of Business",
+                            request.natureOfBusiness ||
+                            additionalDetails.natureOfBusiness ||
+                            "N/A",
+                          ],
+                        ].map(([label, value], idx) => (
+                          <div key={idx} className="flex items-start">
+                            <div className="w-48 shrink-0 font-bold text-gray-900 whitespace-nowrap">
+                              {label}
+                            </div>
+                            <span className="font-bold mr-4">:</span>
+                            <span className="flex-1 font-bold uppercase text-black">
+                              {String(value || "").toUpperCase()}
+                            </span>
                           </div>
-                        </div>
+                        ))}
                       </div>
 
-                      <div className="inspection-gap-before-d-receipt" aria-hidden />
+                      <div className="mb-5 leading-relaxed text-black font-normal text-[13px] text-justify">
+                        The subject business establishment upon occular visit /
+                        inspection conducted by this office jointly with Sangguniang
+                        Barangay Committees on Health, Environment and Finance and
+                        Barangay Treasurer found to be compliant and in confirmity
+                        with the existing barangay ordinances, rules and regulations
+                        as applicable for this nature of business being applied for
+                        clearance.
+                      </div>
 
-                      <p className="font-bold mb-1 mt-3 inspection-receipt-heading">
-                        D. OFFICIAL RECEIPT
-                      </p>
-                      <table className="w-full border-collapse border border-black mb-0 inspection-official-receipt-table">
-                        <tbody>
-                          <tr>
-                            <td className="border border-black p-1.5 w-[18%] font-bold whitespace-nowrap">
-                              OR NO.
-                            </td>
-                            <td className="border border-black p-1.5 w-[27%] font-bold text-red-700">
+                      <div className="mb-5 leading-relaxed text-black font-normal text-[13px] text-justify">
+                        In view of the above, this office poses no objection for the
+                        issuance of further permits as necessary for the conduct of
+                        above business activity including Mayor&apos;s Permit, etc.
+                      </div>
+
+                      <div className="mb-4 leading-relaxed text-black font-normal text-[13px]">
+                        Issued this {issuedDate} at Barangay Iba O&apos; Este,
+                        Calumpit, Bulacan.
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-6 mt-6 items-start">
+                        <div className="text-left pt-2 cert-captain-signature-block">
+                          <div className="relative flex items-start justify-between gap-4 mb-24">
+                            <p className="font-bold text-[14px] shrink-0 relative top-[2.5em] text-gray-900">
+                              TRULY YOURS,
+                            </p>
+                          </div>
+                          <div className="relative inline-block">
+                            <div className="flex items-center gap-1 relative z-10">
+                              <div className="relative">
+                                {signatureOnBusinessClearance && (
+                                  <>
+                                    <div
+                                      className="absolute left-1/2 top-1/2 -translate-x-[58%] -translate-y-[64%] w-[26rem] h-56 pointer-events-none flex items-center justify-center z-20"
+                                      style={{ mixBlendMode: "multiply" }}
+                                    >
+                                      <img
+                                        src={signatureOnBusinessClearance}
+                                        className="w-full h-full object-contain"
+                                        alt="Chairman signature"
+                                      />
+                                    </div>
+                                    <div className="absolute left-[70%] top-0 -translate-y-[140%] text-[5px] text-gray-400 whitespace-nowrap opacity-70 font-medium z-30 flex flex-col leading-tight border-l border-gray-300 pl-1">
+                                      <span className="font-bold text-gray-500">
+                                        {captainName}
+                                      </span>
+                                      <span>
+                                        {new Date(
+                                          businessPermitFinalCaptainApproval?.created_at ||
+                                          effectiveCaptain?.created_at ||
+                                          Date.now(),
+                                        ).toLocaleDateString("en-US")}
+                                      </span>
+                                      <span>
+                                        {new Date(
+                                          businessPermitFinalCaptainApproval?.created_at ||
+                                          effectiveCaptain?.created_at ||
+                                          Date.now(),
+                                        ).toLocaleTimeString("en-US", {
+                                          hour: "2-digit",
+                                          minute: "2-digit",
+                                          hour12: true,
+                                        })}
+                                      </span>
+                                    </div>
+                                  </>
+                                )}
+                                <p
+                                  className="uppercase font-bold mb-0 whitespace-nowrap relative z-10 text-black"
+                                  style={{ fontSize: "18px" }}
+                                >
+                                  {captainName}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="relative flex items-center z-10 w-full mb-2 mt-1">
+                              <div className="flex flex-col">
+                                <p className="text-[13px] font-bold shrink-0 leading-tight text-gray-900 uppercase tracking-tight">
+                                  {detectedRole || "BARANGAY CHAIRMAN"}
+                                </p>
+                                {hasBusinessPermitClearanceChairmanApproval &&
+                                  uniqueProcessorCodes && (
+                                    <p className="text-[9px] font-bold text-gray-500 mt-0.5 shrink-0 leading-tight">
+                                      {uniqueProcessorCodes}
+                                    </p>
+                                  )}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="text-right flex flex-col items-end">
+                          <p className="font-bold mb-3 text-black uppercase tracking-tight text-[14px]">
+                            <span className="inline-flex flex-col items-end">
+                              <span>DETAILS OF PAYMENT</span>
+                              <span className="h-[2px] w-full bg-black mt-1" />
+                            </span>
+                          </p>
+                          <div className="grid grid-cols-[135px_10px_115px] gap-x-1 gap-y-1.5 text-right text-black font-normal text-[13px]">
+                            <span>OR NO.</span>
+                            <span>:</span>
+                            <span className="text-left pl-2 font-bold">
                               {orData?.or_number ||
                                 additionalDetails?.or_number ||
-                                "_____________"}
-                            </td>
-                            <td className="border border-black p-1.5 w-[32%] font-bold leading-tight">
-                              REFERENCE / CONTROL NO.
-                            </td>
-                            <td className="border border-black p-1.5 font-bold">
+                                ""}
+                            </span>
+
+                            <span>Amount Paid</span>
+                            <span>:</span>
+                            <span className="text-left pl-2 font-bold">
+                              {orData?.amount != null && orData?.amount !== ""
+                                ? `₱${Number(orData.amount).toLocaleString(
+                                  undefined,
+                                  {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  },
+                                )}`
+                                : ""}
+                            </span>
+
+                            <span>BC Control No.</span>
+                            <span>:</span>
+                            <span className="text-left pl-2 font-bold">
                               {orData?.control_number ||
                                 additionalDetails?.bc_control_number ||
-                                "_____________"}
+                                ""}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    ) : isBusinessPermit ? (
+                    <div className="inspection-legal-sheet w-full text-[11px] leading-snug">
+                      <h2
+                        className="text-center font-bold uppercase mb-1 tracking-wide"
+                        style={{
+                          color: "#880000",
+                          fontSize: "13px",
+                          letterSpacing: "0.04em",
+                        }}
+                      >
+                        PHYSICAL INSPECTION &amp; PREPARATION FORM
+                      </h2>
+
+                      {/* Application Info Table */}
+                      <table className="w-full border-collapse border border-black mb-4 font-bold">
+                        <tbody>
+                          <tr>
+                            <td className="border border-black p-1.5 w-[35%]">
+                              TYPE OF PERMIT
+                            </td>
+                            <td
+                              className="border border-black p-1.5 text-center font-bold text-red-700 uppercase"
+                              colSpan="2"
+                            >
+                              {additionalDetails?.clearanceType === "renewal"
+                                ? "RENEWAL"
+                                : "NEW PERMIT"}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="border border-black p-1.5 w-[35%]">
+                              DATE OF APPLICATION AND NO.
+                            </td>
+                            <td className="border border-black p-1.5 w-[35%] font-normal">
+                              {request.applicationDate
+                                ? new Date(
+                                  request.applicationDate,
+                                ).toLocaleDateString("en-US")
+                                : request.created_at
+                                  ? new Date(
+                                    request.created_at,
+                                  ).toLocaleDateString("en-US")
+                                  : ""}
+                            </td>
+                            <td className="border border-black p-1.5 w-[30%] text-center text-red-700 font-bold">
+                              {request.reference_number ||
+                                request.applicationNo ||
+                                additionalDetails?.applicationNo ||
+                                ""}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="border border-black p-1.5" colSpan="3">
+                              OWNER'S DETAILS
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="border border-black p-1.5 font-normal">
+                              FULL NAME
+                            </td>
+                            <td
+                              className="border border-black p-1.5 font-bold"
+                              colSpan="2"
+                            >
+                              {formData.fullName ||
+                                request.ownerFullName ||
+                                additionalDetails.ownerFullName}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="border border-black p-1.5 font-normal">
+                              COMPLETE ADDRESS
+                            </td>
+                            <td
+                              className="border border-black p-1.5 font-bold"
+                              colSpan="2"
+                            >
+                              {stripProvinceOf(formData.address) ||
+                                request.ownerAddress ||
+                                additionalDetails.ownerAddress}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="border border-black p-1.5 font-normal">
+                              BUSINESS NAME
+                            </td>
+                            <td
+                              className="border border-black p-1.5 font-bold"
+                              colSpan="2"
+                            >
+                              {request.businessName ||
+                                additionalDetails.businessName ||
+                                ""}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="border border-black p-1.5 font-normal">
+                              NATURE OF BUSINESS
+                            </td>
+                            <td
+                              className="border border-black p-1.5 font-bold"
+                              colSpan="2"
+                            >
+                              {request.natureOfBusiness ||
+                                additionalDetails.natureOfBusiness ||
+                                ""}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="border border-black p-1.5 font-normal">
+                              BUSINESS COMPLETE ADDRESS
+                            </td>
+                            <td
+                              className="border border-black p-1.5 font-bold"
+                              colSpan="2"
+                            >
+                              {request.businessAddress ||
+                                additionalDetails.businessAddress ||
+                                ""}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="border border-black p-1.5 font-normal">
+                              CONTACT PERSON / NUMBER
+                            </td>
+                            <td
+                              className="border border-black p-1.5 font-bold"
+                              colSpan="2"
+                            >
+                              {request.contactPerson ||
+                                additionalDetails.contactPerson ||
+                                formData.fullName ||
+                                request.ownerFullName ||
+                                additionalDetails.ownerFullName}{" "}
+                              /{" "}
+                              {request.contact_number ||
+                                request.contactNumber ||
+                                additionalDetails.contactNumber ||
+                                ""}
                             </td>
                           </tr>
                         </tbody>
                       </table>
-                    </div>
-                  </div>
-                </div>
-              ) : isJobSeekerDocA ? (
-                <div
-                  className={`w-full max-w-full text-left px-2 sm:px-4 flex flex-col flex-1 justify-between text-gray-900 leading-relaxed ${getFontClass(bodyStyle.fontFamily)}`}
-                  style={{ fontFamily: bodyStyle.fontFamily || "inherit" }}
-                >
-                  <div>
-                    <div className="mb-7 text-[14px]">
-                      <p className={`mb-4 ${certToWhomClass}`}>
-                        TO WHOM IT MAY CONCERN:
+
+                      <p className="font-bold mb-1">
+                        A. ACTIONS TAKEN BY INSPECTION COMMITTEE:
                       </p>
-                      <p className="text-center font-bold text-[14px] tracking-wide">
-                        RE: BARANGAY CERTIFICATION
-                      </p>
+                      <table className="w-full border-collapse border border-black text-center mb-4">
+                        <thead>
+                          <tr className="font-bold">
+                            <td className="border border-black p-1.5 w-[25%]">
+                              AREAS
+                            </td>
+                            <td className="border border-black p-1.5 w-[35%]">
+                              FINDINGS AND RECOMMENDATIONS
+                            </td>
+                            <td className="border border-black p-1.5 w-[20%]">
+                              DATE OF INSPECTION
+                            </td>
+                            <td className="border border-black p-1.5 w-[20%]">
+                              REMARKS
+                            </td>
+                          </tr>
+                        </thead>
+                        <tbody className="font-bold text-left">
+                          {[
+                            "HEALTH AND SAFETY",
+                            "SANITATION",
+                            "HEALTH HAZARD",
+                            "BUILDING PERMIT",
+                            "FIRE EXIT / HAZARD",
+                            "ENVIRONMENT",
+                            "WASTE MANAGEMENT",
+                            "HAZARDOUS WASTE",
+                            "OTHERS",
+                            "COMPLAINTS, ETC.",
+                          ].map((area, idx) => (
+                            <tr key={idx} className="h-6">
+                              <td className="border border-black p-1 pl-2 text-[10px]">
+                                {area}
+                              </td>
+                              <td className="border border-black p-1 text-[10px] font-normal uppercase">
+                                {inspectionData?.areas?.[area]?.findings || ""}
+                              </td>
+                              <td className="border border-black p-1 text-[10px] font-normal">
+                                {inspectionData?.areas?.[area]?.date || ""}
+                              </td>
+                              <td className="border border-black p-1 text-[10px] font-normal uppercase">
+                                {inspectionData?.areas?.[area]?.remarks || ""}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+
+                      <table className="w-full border-collapse border border-black mb-4 font-bold">
+                        <tbody>
+                          <tr>
+                            <td className="border border-black p-2 w-[40%] align-middle leading-snug">
+                              DATE AND TIME OF VISIT:
+                            </td>
+                            <td className="border border-black p-2 font-normal align-middle">
+                              {inspectionData?.visitDateTime
+                                ? new Date(
+                                  inspectionData.visitDateTime,
+                                ).toLocaleString("en-US", {
+                                  month: "2-digit",
+                                  day: "2-digit",
+                                  year: "numeric",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                  hour12: true,
+                                })
+                                : ""}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="border border-black p-2 align-top leading-snug">
+                              NAME OF OWNER / REPRESENTATIVE AND SIGNATURE:
+                            </td>
+                            <td className="border border-black p-2 min-h-[2.25rem] align-middle font-normal uppercase">
+                              {inspectionData?.ownerRepresentative || ""}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+
+                      <p className="font-bold mb-1">B. RECOMMENDING APPROVAL</p>
+                      <table className="w-full border-collapse border border-black text-center mb-8">
+                        <thead>
+                          <tr className="font-bold">
+                            <td className="border border-black p-1.5 w-[30%]">
+                              NAME
+                            </td>
+                            <td className="border border-black p-1.5 w-[30%]">
+                              COMMITTEE
+                            </td>
+                            <td className="border border-black p-1.5 w-[15%]">
+                              DATE
+                            </td>
+                            <td className="border border-black p-1.5 w-[25%]">
+                              SIGNATURE
+                            </td>
+                          </tr>
+                        </thead>
+                        <tbody className="font-bold">
+                          {[
+                            "HEALTH",
+                            "ENVIRONMENT",
+                            "INFRASTRUCTURE",
+                            "PEACE & ORDER",
+                          ].map((committee, idx) => (
+                            <tr key={idx} className="h-8">
+                              <td className="border border-black p-1 text-left pl-2 text-[10px] font-normal">
+                                {inspectionData?.recommendations?.[committee]
+                                  ?.name || ""}
+                              </td>
+                              <td className="border border-black p-1 text-[10px]">
+                                {committee}
+                              </td>
+                              <td className="border border-black p-1 text-[10px] font-normal">
+                                {inspectionData?.recommendations?.[committee]
+                                  ?.date || ""}
+                              </td>
+                              <td className="border border-black p-1 align-middle">
+                                <div
+                                  className="min-h-[1.75rem] w-full"
+                                  aria-label="Manual signature"
+                                />
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+
+                      <div className="inspection-gap-after-b" aria-hidden />
+
+                      <div className="inspection-approval-receipt-section shrink-0">
+                        <p className="font-bold mb-1">C. APPROVAL</p>
+                        <div className="inspection-gap-after-c-heading" aria-hidden />
+                        <div className="inspection-signatory-receipt-block">
+                          <div className="text-left mb-1 ml-2">
+                            <div className="flex flex-wrap items-end gap-10 relative z-10">
+                              <div className="relative inline-block min-w-[12rem]">
+                                {effectiveSignature && (
+                                  <>
+                                    <div
+                                      className="absolute left-1/2 top-0 -translate-x-[58%] -translate-y-[65%] w-48 h-14 pointer-events-none flex items-center justify-center z-20"
+                                      style={{ mixBlendMode: "multiply" }}
+                                    >
+                                      <img
+                                        src={effectiveSignature}
+                                        className="w-full h-full object-contain"
+                                        alt="Chairman signature"
+                                      />
+                                    </div>
+                                    <div className="absolute left-[78%] top-0 -translate-y-[125%] text-[5px] text-gray-400 whitespace-nowrap opacity-70 font-medium z-30 flex flex-col leading-tight border-l border-gray-300 pl-1">
+                                      <span className="font-bold text-gray-500">{captainName}</span>
+                                      <span>
+                                        {new Date(
+                                          effectiveCaptain?.created_at || Date.now(),
+                                        ).toLocaleDateString("en-US")}
+                                      </span>
+                                      <span>
+                                        {new Date(
+                                          effectiveCaptain?.created_at || Date.now(),
+                                        ).toLocaleTimeString("en-US", {
+                                          hour: "2-digit",
+                                          minute: "2-digit",
+                                          hour12: true,
+                                        })}
+                                      </span>
+                                    </div>
+                                  </>
+                                )}
+                                <p
+                                  className="uppercase font-bold mb-0 whitespace-nowrap relative z-10"
+                                  style={{ fontSize: "15px" }}
+                                >
+                                  {captainName}
+                                </p>
+                                <p
+                                  className="font-bold leading-tight relative z-10 mt-0.5"
+                                  style={{ fontSize: "12px" }}
+                                >
+                                  {detectedRole || "BARANGAY CHAIRMAN"}
+                                </p>
+                                {uniqueProcessorCodes && (
+                                  <p className="text-[9px] font-bold text-gray-500 mt-0.5 leading-tight">
+                                    {uniqueProcessorCodes}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="inspection-gap-before-d-receipt" aria-hidden />
+
+                          <p className="font-bold mb-1 mt-3 inspection-receipt-heading">
+                            D. OFFICIAL RECEIPT
+                          </p>
+                          <table className="w-full border-collapse border border-black mb-0 inspection-official-receipt-table">
+                            <tbody>
+                              <tr>
+                                <td className="border border-black p-1.5 w-[18%] font-bold whitespace-nowrap">
+                                  OR NO.
+                                </td>
+                                <td className="border border-black p-1.5 w-[27%] font-bold text-red-700">
+                                  {orData?.or_number ||
+                                    additionalDetails?.or_number ||
+                                    "_____________"}
+                                </td>
+                                <td className="border border-black p-1.5 w-[32%] font-bold leading-tight">
+                                  REFERENCE / CONTROL NO.
+                                </td>
+                                <td className="border border-black p-1.5 font-bold">
+                                  {orData?.control_number ||
+                                    additionalDetails?.bc_control_number ||
+                                    "_____________"}
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
                     </div>
-
-                    <p className="mb-7 text-justify indent-10 text-[14px] leading-relaxed">
-                      This is to certify that <strong className="uppercase">{formData.fullName}</strong>, <strong>{formData.age || "-"}</strong> years old, resident of <strong>{formData.address}</strong>, since <strong>{displaySinceYear}</strong> is a qualified beneficiary of RA 11261 or known First Time Jobseekers Assistance Act of 2019.
-                    </p>
-
-                    <p className="mb-7 text-justify indent-10 text-[14px] leading-relaxed">
-                      I further certify that the bearer has been informed of his / her rights including the duties and responsibilities accorded by RA 11261 through the Oath of Undertaking executed and signed in the presence of Barangay Official.
-                    </p>
-
-                    <p className="mb-10 text-justify text-[14px] leading-relaxed">
-                      Signed and given this <strong>{jsDayOrdinal} day of {jsMonthName}, {jsYear}</strong> at Barangay Iba O' Este, Calumpit, Bulacan valid until <strong>{jsExpiryMonth} {jsExpiryDay}, {jsExpiryYear}</strong> i. e. one (1) year from date of issuance.
-                    </p>
-
-                    <div className="mt-6 space-y-8 text-left text-[14px]">
-                      <div className="text-left cert-captain-signature-block relative">
-                        <div className="flex items-start justify-between gap-4 mb-14">
-                          <p className="font-bold text-[14px] shrink-0 text-gray-900">
-                            TRULY YOURS,
+                    ) : isJobSeekerDocA ? (
+                    <div
+                      className={`w-full max-w-full text-left px-2 sm:px-4 flex flex-col flex-1 justify-between text-gray-900 leading-relaxed ${getFontClass(bodyStyle.fontFamily)}`}
+                      style={{ fontFamily: bodyStyle.fontFamily || "inherit" }}
+                    >
+                      <div>
+                        <div className="mb-7 text-[14px]">
+                          <p className={`mb-4 ${certToWhomClass}`}>
+                            TO WHOM IT MAY CONCERN:
+                          </p>
+                          <p className="text-center font-bold text-[14px] tracking-wide">
+                            RE: BARANGAY CERTIFICATION
                           </p>
                         </div>
-                        <div className="relative inline-block">
-                          <div className="flex items-center gap-1 relative z-10">
-                            <div className="relative">
-                              {effectiveSignature && (
-                                <div
-                                  className="absolute left-1/2 top-1/2 -translate-x-[58%] -translate-y-[55%] w-[30rem] h-64 pointer-events-none flex items-center justify-center z-20"
-                                  style={{ mixBlendMode: "multiply" }}
-                                >
-                                  <img
-                                    src={effectiveSignature}
-                                    className="w-full h-full object-contain"
-                                    alt="Chairman signature"
-                                  />
-                                </div>
-                              )}
-                              <p
-                                className="uppercase font-bold mb-0 whitespace-nowrap"
-                                style={{ fontSize: "20px" }}
-                              >
-                                {captainName || officials.chairman}
+
+                        <p className="mb-7 text-justify indent-10 text-[14px] leading-relaxed">
+                          This is to certify that <strong className="uppercase">{formData.fullName}</strong>, <strong>{formData.age || "-"}</strong> years old, resident of <strong>{formData.address}</strong>, since <strong>{displaySinceYear}</strong> is a qualified beneficiary of RA 11261 or known First Time Jobseekers Assistance Act of 2019.
+                        </p>
+
+                        <p className="mb-7 text-justify indent-10 text-[14px] leading-relaxed">
+                          I further certify that the bearer has been informed of his / her rights including the duties and responsibilities accorded by RA 11261 through the Oath of Undertaking executed and signed in the presence of Barangay Official.
+                        </p>
+
+                        <p className="mb-10 text-justify text-[14px] leading-relaxed">
+                          Signed and given this <strong>{jsDayOrdinal} day of {jsMonthName}, {jsYear}</strong> at Barangay Iba O' Este, Calumpit, Bulacan valid until <strong>{jsExpiryMonth} {jsExpiryDay}, {jsExpiryYear}</strong> i. e. one (1) year from date of issuance.
+                        </p>
+
+                        <div className="mt-6 space-y-8 text-left text-[14px]">
+                          <div className="text-left cert-captain-signature-block relative">
+                            <div className="flex items-start justify-between gap-4 mb-14">
+                              <p className="font-bold text-[14px] shrink-0 text-gray-900">
+                                TRULY YOURS,
                               </p>
                             </div>
-                            {secretaryApproval?.signature_data &&
-                              secretaryApproval.signature_data !==
-                              effectiveWitnessSignature && (
-                                <div className="h-12 w-28 pointer-events-none mb-1 -ml-3 flex items-center gap-1">
+                            <div className="relative inline-block">
+                              <div className="flex items-center gap-1 relative z-10">
+                                <div className="relative">
+                                  {effectiveSignature && (
+                                    <div
+                                      className="absolute left-1/2 top-1/2 -translate-x-[58%] -translate-y-[55%] w-[30rem] h-64 pointer-events-none flex items-center justify-center z-20"
+                                      style={{ mixBlendMode: "multiply" }}
+                                    >
+                                      <img
+                                        src={effectiveSignature}
+                                        className="w-full h-full object-contain"
+                                        alt="Chairman signature"
+                                      />
+                                    </div>
+                                  )}
+                                  <p
+                                    className="uppercase font-bold mb-0 whitespace-nowrap"
+                                    style={{ fontSize: "20px" }}
+                                  >
+                                    {captainName || officials.chairman}
+                                  </p>
+                                </div>
+                                {secretaryApproval?.signature_data &&
+                                  secretaryApproval.signature_data !==
+                                  effectiveWitnessSignature && (
+                                    <div className="h-12 w-28 pointer-events-none mb-1 -ml-3 flex items-center gap-1">
+                                      <img
+                                        src={secretaryApproval.signature_data}
+                                        className="h-full w-full object-contain mix-blend-multiply"
+                                        alt="Secretary signature"
+                                      />
+                                      <div className="text-[5px] text-gray-400 whitespace-nowrap leading-tight flex flex-col self-end mb-2 opacity-70 font-medium border-l border-gray-300 pl-1">
+                                        <span className="font-bold text-gray-500">
+                                          {secretaryName}
+                                        </span>
+                                        <span>
+                                          {new Date(
+                                            secretaryApproval.created_at,
+                                          ).toLocaleDateString("en-US")}
+                                        </span>
+                                        <span>
+                                          {new Date(
+                                            secretaryApproval.created_at,
+                                          ).toLocaleTimeString("en-US", {
+                                            hour: "2-digit",
+                                            minute: "2-digit",
+                                            hour12: true,
+                                          })}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  )}
+                              </div>
+                              <div className="relative flex items-center z-10 w-full mb-2 -mt-1.5">
+                                <p className="text-[14px] font-bold shrink-0 leading-tight uppercase text-gray-900">
+                                  BARANGAY CHAIRMAN
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* WITNESSED BY: */}
+                          <div className="text-left w-full">
+                            <p className="font-bold text-[14px] mb-4">WITNESSED BY:</p>
+                            <div className="inline-flex flex-col items-start gap-0">
+                              <div className="inline-flex flex-col items-center">
+                                {effectiveWitnessSignature && (
                                   <img
-                                    src={secretaryApproval.signature_data}
-                                    className="h-full w-full object-contain mix-blend-multiply"
-                                    alt="Secretary signature"
+                                    src={effectiveWitnessSignature}
+                                    alt="Witness Signature"
+                                    className="w-56 h-28 object-contain mix-blend-multiply pointer-events-none mb-0.5"
                                   />
-                                  <div className="text-[5px] text-gray-400 whitespace-nowrap leading-tight flex flex-col self-end mb-2 opacity-70 font-medium border-l border-gray-300 pl-1">
-                                    <span className="font-bold text-gray-500">
-                                      {secretaryName}
-                                    </span>
-                                    <span>
-                                      {new Date(
-                                        secretaryApproval.created_at,
-                                      ).toLocaleDateString("en-US")}
-                                    </span>
-                                    <span>
-                                      {new Date(
-                                        secretaryApproval.created_at,
-                                      ).toLocaleTimeString("en-US", {
-                                        hour: "2-digit",
-                                        minute: "2-digit",
-                                        hour12: true,
-                                      })}
-                                    </span>
-                                  </div>
+                                )}
+                                <p className="font-bold uppercase text-[14px] leading-snug whitespace-nowrap">
+                                  {witnessSignerName || councilorWitnessName}
+                                </p>
+                              </div>
+                              <p className="font-bold uppercase text-[14px] leading-snug text-gray-900">
+                                BARANGAY COUNCILOR
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    ) : isJobSeekerDocB ? (
+                    <div
+                      className={`w-full max-w-full text-left flex flex-col flex-1 text-gray-900 text-[12px] leading-normal ${getFontClass(bodyStyle.fontFamily)}`}
+                      style={{ fontFamily: bodyStyle.fontFamily || "inherit" }}
+                    >
+                      <div>
+                        <div className="text-right text-[10.5px] text-gray-700 mb-2">
+                          Revised as of 16 June 2021
+                        </div>
+
+                        <div className="text-center mb-4">
+                          <h1 className="text-[16px] font-bold uppercase tracking-wide text-gray-900 mb-0.5">
+                            OATH OF UNDERTAKING
+                          </h1>
+                          <p className="text-[12px] font-semibold text-gray-800">
+                            Republic Act 11261 &ndash; First Jobseekers Assistance Act
+                          </p>
+                        </div>
+
+                        <p className="text-justify mb-3 text-[12px] leading-relaxed">
+                          I, <strong className="uppercase">{formData.fullName}</strong>, <strong>{formData.age || "-"}</strong> years of age, resident of <strong>{formData.address}</strong> for <strong>{displayYearsOfResidency}</strong> years, availing the benefits of Republic Act 11261, otherwise known as the First Jobseekers Act of 2019, do hereby declare, agree and undertake to abide and be bound by the following:
+                        </p>
+
+                        <ol className="list-decimal pl-5 space-y-1 text-[11.5px] leading-relaxed text-justify mb-4">
+                          <li>That this is the first time that I will actively look for a job, and therefore requesting that a Barangay Certification be issued in my favor to avail the benefits of the law.</li>
+                          <li>That I am aware that the benefit and privileges under the said law shall be valid only for one (1) year from the date that the Barangay certification is issued.</li>
+                          <li>That I can avail the benefits of the law only once.</li>
+                          <li>That I understand that my personal information shall be included in the Roster/List of First Time Jobseekers and will not be used for any unlawful purpose.</li>
+                          <li>That I will inform and/or report to the Barangay personally, through text or other means or through my family relatives once I get employed.</li>
+                          <li>That I am not a beneficiary of the Job Start Program under RA No. 10869 and other laws that give similar exemptions for the documents or transactions exempted under RA no. 11261.</li>
+                          <li>That if issued the requested Certification, I will not use the same in any fraud, neither falsifies nor help and/or assist in the fabrication of the said certification.</li>
+                          <li>That this undertaking is made solely for the purpose of obtaining a Barangay Certification consistent with the objective of RA No. 11261 and not for any other purpose and</li>
+                          <li>That I consent to the use of my personal information pursuant to the Data Privacy Act and other applicable laws, rules, and regulations.</li>
+                        </ol>
+
+                        <p className="text-[12px] mb-4">
+                          Signed this <strong>{jsDayOrdinal} day of {jsMonthName}, {jsYear}</strong> in the City / Municipality of Calumpit.
+                        </p>
+
+                        <div className="flex justify-between items-start mt-12 mb-4 px-4">
+                          <div className="min-w-[250px]">
+                            <p className="text-[13px] font-semibold mb-20">Signed:</p>
+                            <div className="relative inline-block text-left">
+                              {request.applicant_signature && (
+                                <div className="absolute left-0 bottom-4 w-48 h-20 pointer-events-none">
+                                  <img
+                                    src={request.applicant_signature}
+                                    alt="Applicant Signature"
+                                    className="w-full h-full object-contain mix-blend-multiply"
+                                  />
                                 </div>
                               )}
+                              <p className="font-bold uppercase text-[15px] text-gray-900 tracking-wide">{formData.fullName}</p>
+                              <p className="font-bold text-[12px] text-gray-800 tracking-normal">FIRST TIME JOBSEEKER</p>
+                            </div>
                           </div>
-                          <div className="relative flex items-center z-10 w-full mb-2 -mt-1.5">
-                            <p className="text-[14px] font-bold shrink-0 leading-tight uppercase text-gray-900">
-                              BARANGAY CHAIRMAN
-                            </p>
+                          <div className="min-w-[250px]">
+                            <p className="text-[13px] font-semibold mb-20">Witnessed by:</p>
+                            <div className="relative inline-block text-left">
+                              {effectiveWitnessSignature && (
+                                <div className="absolute left-1/2 -translate-x-1/2 bottom-1 w-56 h-28 pointer-events-none">
+                                  <img
+                                    src={effectiveWitnessSignature}
+                                    alt="Witness Signature"
+                                    className="w-full h-full object-contain mix-blend-multiply"
+                                  />
+                                </div>
+                              )}
+                              <p className="font-bold uppercase text-[15px] text-gray-900 tracking-wide">{witnessSignerName || councilorWitnessName}</p>
+                              <p className="font-bold text-[12px] text-gray-800 tracking-normal">BARANGAY COUNCILOR</p>
+                            </div>
                           </div>
                         </div>
                       </div>
-
-                      {/* WITNESSED BY: */}
-                      <div className="text-left w-full">
-                        <p className="font-bold text-[14px] mb-4">WITNESSED BY:</p>
-                        <div className="inline-flex flex-col items-start gap-0">
-                          <div className="inline-flex flex-col items-center">
-                            {effectiveWitnessSignature && (
-                              <img
-                                src={effectiveWitnessSignature}
-                                alt="Witness Signature"
-                                className="w-56 h-28 object-contain mix-blend-multiply pointer-events-none mb-0.5"
-                              />
+                    </div>
+                    ) : (
+                    <div
+                      className={`w-full ${residencyPhoto ? "space-y-3" : isCohabitation ? "space-y-4" : "space-y-5"} text-justify leading-snug`}
+                      style={{
+                        fontSize: isCohabitation
+                          ? "12px"
+                          : bodyStyle.textSize
+                            ? `${bodyStyle.textSize}px`
+                            : certBodyFontPx,
+                      }}
+                    >
+                      {residencyPhoto ? (
+                        <div className="relative mb-3">
+                          <div className="pr-[152px]">
+                            <p className={`${certToWhomClass} mb-2`}>
+                              TO WHOM IT MAY CONCERN:
+                            </p>
+                            <p className="text-left leading-relaxed">
+                              This is to certify that below mentioned person is a bona fide resident of this barangay as detailed below:
+                            </p>
+                          </div>
+                          <div className="absolute right-0 -top-5 w-[136px] h-[136px] rounded-sm overflow-hidden bg-white">
+                            <img
+                              src={residencyPhoto}
+                              alt="Resident"
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex justify-between items-center mb-3">
+                            <p className={isCohabitation ? "font-bold text-[13px]" : certToWhomClass}>TO WHOM IT MAY CONCERN:</p>
+                          </div>{" "}
+                          {/* Date removed for Indigency as per new layout */}
+                        </>
+                      )}
+                      <>
+                        {!residencyPhoto && (
+                          <div className="text-left mb-4 leading-relaxed">
+                            {isNaturalDeath ? (
+                              <p>
+                                This is to certify that below mentioned person, a bona
+                                fide resident of this barangay has died at his
+                                residence and classified as "Natural Death":
+                              </p>
+                            ) : isGuardianship ? (
+                              <p className="uppercase">
+                                THIS IS TO CERTIFY THAT BELOW PERSON IS UNDER THE
+                                GUARDIANSHIP OF{" "}
+                                <span className="font-bold">
+                                  {formData.guardianName?.toUpperCase() ||
+                                    "_________________________________"}
+                                </span>
+                                , BOTH BONA FIDE RESIDENTS OF THIS BARANGAY:
+                              </p>
+                            ) : isCohabitation ? (
+                              <p className="uppercase">
+                                THIS IS TO CERTIFY THAT BELOW MENTIONED PERSONS, BONA
+                                FIDE RESIDENTS OF THIS BARANGAY AT{" "}
+                                <span className="font-bold">
+                                  {stripProvinceOf(formData.address)?.toUpperCase() ||
+                                    "____________________"}
+                                </span>
+                                , ARE LIVING TOGETHER IN COMMON HOUSE (YET TO UNDERGO
+                                CHURCH / CIVIL WEDDING) AS DETAILED BELOW:
+                              </p>
+                            ) : isMedicoLegal ? (
+                              <div className="space-y-6">
+                                <p className="font-bold uppercase">GREETINGS!</p>
+                                <p className="uppercase">
+                                  KINDLY REQUESTING YOUR GOOD OFFICE TO FURNISH US A
+                                  COPY OF "MEDICO LEGAL" OF YOUR BELOW MENTIONED
+                                  PATIENT IN AIDE OF RECONCILIATORY MEETING / HEARING
+                                  OF INVOLVED INDIVIDUALS TO BE HELD IN THIS BARANGAY
+                                  AS DETAILED BELOW:
+                                </p>
+                              </div>
+                            ) : isSamePerson ? (
+                              <p>
+                                This is to certify that below names belongs to one and
+                                the same person, bona fide resident of this barangay
+                                as described herein:
+                              </p>
+                            ) : (
+                              <p>
+                                {request.certificate_type === "barangay_clearance" ||
+                                  request.certificate_type === "first_time_job_seeker"
+                                  ? "This is to certify that below mentioned person is a bona fide resident of this barangay and has no derogatory record as of date mentioned below:"
+                                  : request.certificate_type ===
+                                    "certificate_of_indigency"
+                                    ? 'This is to certify that below mentioned person is a bona fide resident and their family belongs to the "Indigent Families" of this barangay as of date mentioned below. Further certifying that their income is not enough to sustain and support their basic needs:'
+                                    : "This is to certify that below mentioned person is a bona fide resident of this barangay as detailed below:"}
+                              </p>
                             )}
-                            <p className="font-bold uppercase text-[14px] leading-snug whitespace-nowrap">
-                              {witnessSignerName || councilorWitnessName}
-                            </p>
                           </div>
-                          <p className="font-bold uppercase text-[14px] leading-snug text-gray-900">
-                            BARANGAY COUNCILOR
-                          </p>
+                        )}
+
+                        <div className={`${residencyPhoto ? "mb-3" : "mb-6"} space-y-1`}>
+                          {(() => {
+                            const getLabels = () => {
+                              if (isMedicoLegal) {
+                                return [
+                                  ["REQUEST DATE", issuedDate.toUpperCase()],
+                                  ["NAME", formData.fullName?.toUpperCase()],
+                                  ["AGE", formData.age],
+                                  [
+                                    "SEX",
+                                    formatSexFull(
+                                      request.sex ||
+                                      formData.sex ||
+                                      "N/A"
+                                    ),
+                                  ],
+                                  [
+                                    "RESIDENTIAL ADDRESS",
+                                    stripProvinceOf(formData.address)?.toUpperCase(),
+                                  ],
+                                  [
+                                    "DATE OF BIRTH",
+                                    formData.dateOfBirth
+                                      ? new Date(formData.dateOfBirth)
+                                        .toLocaleDateString("en-US", {
+                                          year: "numeric",
+                                          month: "long",
+                                          day: "numeric",
+                                        })
+                                        .toUpperCase()
+                                      : "N/A",
+                                  ],
+                                  [
+                                    "DATE OF EXAMINATION",
+                                    formData.date_of_examination ||
+                                      formData.dateOfExamination
+                                      ? new Date(
+                                        formData.date_of_examination ||
+                                        formData.dateOfExamination,
+                                      )
+                                        .toLocaleDateString("en-US", {
+                                          year: "numeric",
+                                          month: "long",
+                                          day: "numeric",
+                                        })
+                                        .toUpperCase()
+                                      : "NOT RECORDED",
+                                  ],
+                                  [
+                                    "USAPING BARANGAY NO.",
+                                    formData.usaping_barangay ||
+                                    formData.usapingBarangay ||
+                                    "NOT RECORDED",
+                                  ],
+                                  [
+                                    "DATE OF HEARING",
+                                    formData.date_of_hearing ||
+                                      formData.dateOfHearing
+                                      ? new Date(
+                                        formData.date_of_hearing ||
+                                        formData.dateOfHearing,
+                                      )
+                                        .toLocaleDateString("en-US", {
+                                          year: "numeric",
+                                          month: "long",
+                                          day: "numeric",
+                                        })
+                                        .toUpperCase()
+                                      : "NOT RECORDED",
+                                  ],
+                                ];
+                              }
+
+                              const formatCohabDob = (dob) =>
+                                dob
+                                  ? new Date(dob)
+                                    .toLocaleDateString("en-US", {
+                                      year: "numeric",
+                                      month: "long",
+                                      day: "numeric",
+                                    })
+                                    .toUpperCase()
+                                  : "";
+                              const cohabPersonA = {
+                                name: formData.fullName?.toUpperCase(),
+                                age: formData.age,
+                                sex: formatSexFull(formData.sex),
+                                dob: formatCohabDob(formData.dateOfBirth),
+                              };
+                              const cohabPersonB = {
+                                name: formData.partnerFullName?.toUpperCase(),
+                                age: formData.partnerAge,
+                                sex: formatSexFull(formData.partnerSex),
+                                dob: formatCohabDob(formData.partnerDateOfBirth),
+                              };
+                              const shouldSwapCohabOrder =
+                                isCohabitation &&
+                                String(cohabPersonA.sex || "").toUpperCase() !== "MALE" &&
+                                String(cohabPersonB.sex || "").toUpperCase() === "MALE";
+                              const firstCohabPerson = shouldSwapCohabOrder
+                                ? cohabPersonB
+                                : cohabPersonA;
+                              const secondCohabPerson = shouldSwapCohabOrder
+                                ? cohabPersonA
+                                : cohabPersonB;
+
+                              let baseLabels = isCohabitation
+                                ? [
+                                  ["NAME", firstCohabPerson.name],
+                                  ["AGE", firstCohabPerson.age],
+                                  ["SEX", firstCohabPerson.sex],
+                                  ["DATE OF BIRTH", firstCohabPerson.dob],
+                                ]
+                                : [
+                                  ["NAME", formData.fullName?.toUpperCase()],
+                                  ["AGE", formData.age],
+                                  ["SEX", formatSexFull(formData.sex)],
+                                  [
+                                    "CIVIL STATUS",
+                                    formatCivilStatusFull(formData.civilStatus),
+                                  ],
+                                  [
+                                    "RESIDENTIAL ADDRESS",
+                                    stripProvinceOf(formData.address)?.toUpperCase(),
+                                  ],
+                                ];
+
+                              let extraLabels = [];
+                              if (isNaturalDeath) {
+                                extraLabels = [
+                                  [
+                                    "DATE OF DEATH",
+                                    formData.dateOfDeath
+                                      ? new Date(formData.dateOfDeath)
+                                        .toLocaleDateString("en-US", {
+                                          year: "numeric",
+                                          month: "long",
+                                          day: "numeric",
+                                        })
+                                        .toUpperCase()
+                                      : "",
+                                  ],
+                                  [
+                                    "CAUSE OF DEATH",
+                                    formData.causeOfDeath?.toUpperCase(),
+                                  ],
+                                  [
+                                    "COVID-19 RELATED",
+                                    formData.covidRelated?.toUpperCase(),
+                                  ],
+                                ];
+                              } else if (isGuardianship) {
+                                extraLabels = [
+                                  [
+                                    "DATE OF BIRTH",
+                                    formData.dateOfBirth
+                                      ? new Date(formData.dateOfBirth)
+                                        .toLocaleDateString("en-US", {
+                                          year: "numeric",
+                                          month: "long",
+                                          day: "numeric",
+                                        })
+                                        .toUpperCase()
+                                      : "",
+                                  ],
+                                  [
+                                    "GUARDIAN'S RELATIONSHIP",
+                                    formData.guardianRelationship?.toUpperCase(),
+                                  ],
+                                ];
+                              } else if (isCohabitation) {
+                                extraLabels = [
+                                  ["NAME", secondCohabPerson.name],
+                                  ["AGE", secondCohabPerson.age],
+                                  ["SEX", secondCohabPerson.sex],
+                                  ["DATE OF BIRTH", secondCohabPerson.dob],
+                                  ["NO. OF CHILDREN", formData.noOfChildren],
+                                  [
+                                    "DURATION",
+                                    `${formData.livingTogetherYears} YEAR(S) AND ${formData.livingTogetherMonths} MONTH(S)`,
+                                  ],
+                                ];
+                              } else {
+                                extraLabels = [
+                                  [
+                                    "DATE OF BIRTH",
+                                    formData.dateOfBirth
+                                      ? new Date(formData.dateOfBirth)
+                                        .toLocaleDateString("en-US", {
+                                          year: "numeric",
+                                          month: "long",
+                                          day: "numeric",
+                                        })
+                                        .toUpperCase()
+                                      : "",
+                                  ],
+                                  [
+                                    "PLACE OF BIRTH",
+                                    formData.placeOfBirth?.toUpperCase(),
+                                  ],
+                                ];
+                              }
+
+                              if (isSamePerson) {
+                                // Override entirely for same person
+                                return [
+                                  ["Name (1)", name1?.toUpperCase()],
+                                  ["Name (2)", name2?.toUpperCase()],
+                                  [
+                                    "Residential Address",
+                                    stripProvinceOf(formData.address)?.toUpperCase(),
+                                  ],
+                                  ["Age", formData.age],
+                                  ["Sex", formatSexFull(formData.sex)],
+                                  [
+                                    "Civil Status",
+                                    formatCivilStatusFull(formData.civilStatus),
+                                  ],
+                                  [
+                                    "Date of Birth",
+                                    formData.dateOfBirth
+                                      ? new Date(formData.dateOfBirth)
+                                        .toLocaleDateString("en-US", {
+                                          year: "numeric",
+                                          month: "long",
+                                          day: "numeric",
+                                        })
+                                        .toUpperCase()
+                                      : "",
+                                  ],
+                                ];
+                              }
+
+                              return baseLabels.concat(extraLabels);
+                            };
+
+                            return getLabels().map(([label, value], idx) => {
+                              const isPartnerSeparator =
+                                isCohabitation && idx === 4;
+                              const isCohabChildrenSeparator =
+                                isCohabitation && idx === 8;
+                              const isMedicoExam =
+                                isMedicoLegal && label === "DATE OF EXAMINATION";
+                              const isBoldRow =
+                                isMedicoLegal &&
+                                (label === "USAPING BARANGAY NO." ||
+                                  label === "DATE OF HEARING");
+
+                              return (
+                                <div
+                                  key={`${label}-${idx}`}
+                                  className={`grid grid-cols-[180px_10px_1fr] items-baseline text-black ${isBoldRow ? "font-bold" : ""}`}
+                                  style={{
+                                    marginTop:
+                                      isPartnerSeparator || isCohabChildrenSeparator
+                                        ? "16px"
+                                        : "0",
+                                  }}
+                                >
+                                  <span
+                                    className={
+                                      isSamePerson ? "font-bold" : "font-normal"
+                                    }
+                                  >
+                                    {isMedicoExam ? (
+                                      <div className="flex flex-col">
+                                        <span>DATE OF EXAMINATION /</span>
+                                        <span>CONFINEMENT</span>
+                                      </div>
+                                    ) : (
+                                      label
+                                    )}
+                                  </span>
+                                  <span className="font-normal">:</span>
+                                  <span
+                                    className={
+                                      label === "NAME" ||
+                                        label === "Name" ||
+                                        isBoldRow ||
+                                        isSamePerson
+                                        ? "font-bold"
+                                        : "font-normal"
+                                    }
+                                  >
+                                    {String(
+                                      value || "_________________",
+                                    ).toUpperCase()}
+                                  </span>
+                                </div>
+                              );
+                            });
+                          })()}
                         </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ) : isJobSeekerDocB ? (
-                <div
-                  className={`w-full max-w-full text-left flex flex-col flex-1 text-gray-900 text-[12px] leading-normal ${getFontClass(bodyStyle.fontFamily)}`}
-                  style={{ fontFamily: bodyStyle.fontFamily || "inherit" }}
-                >
-                  <div>
-                    <div className="text-right text-[10.5px] text-gray-700 mb-2">
-                      Revised as of 16 June 2021
-                    </div>
 
-                    <div className="text-center mb-4">
-                      <h1 className="text-[16px] font-bold uppercase tracking-wide text-gray-900 mb-0.5">
-                        OATH OF UNDERTAKING
-                      </h1>
-                      <p className="text-[12px] font-semibold text-gray-800">
-                        Republic Act 11261 &ndash; First Jobseekers Assistance Act
-                      </p>
-                    </div>
-
-                    <p className="text-justify mb-3 text-[12px] leading-relaxed">
-                      I, <strong className="uppercase">{formData.fullName}</strong>, <strong>{formData.age || "-"}</strong> years of age, resident of <strong>{formData.address}</strong> for <strong>{displayYearsOfResidency}</strong> years, availing the benefits of Republic Act 11261, otherwise known as the First Jobseekers Act of 2019, do hereby declare, agree and undertake to abide and be bound by the following:
-                    </p>
-
-                    <ol className="list-decimal pl-5 space-y-1 text-[11.5px] leading-relaxed text-justify mb-4">
-                      <li>That this is the first time that I will actively look for a job, and therefore requesting that a Barangay Certification be issued in my favor to avail the benefits of the law.</li>
-                      <li>That I am aware that the benefit and privileges under the said law shall be valid only for one (1) year from the date that the Barangay certification is issued.</li>
-                      <li>That I can avail the benefits of the law only once.</li>
-                      <li>That I understand that my personal information shall be included in the Roster/List of First Time Jobseekers and will not be used for any unlawful purpose.</li>
-                      <li>That I will inform and/or report to the Barangay personally, through text or other means or through my family relatives once I get employed.</li>
-                      <li>That I am not a beneficiary of the Job Start Program under RA No. 10869 and other laws that give similar exemptions for the documents or transactions exempted under RA no. 11261.</li>
-                      <li>That if issued the requested Certification, I will not use the same in any fraud, neither falsifies nor help and/or assist in the fabrication of the said certification.</li>
-                      <li>That this undertaking is made solely for the purpose of obtaining a Barangay Certification consistent with the objective of RA No. 11261 and not for any other purpose and</li>
-                      <li>That I consent to the use of my personal information pursuant to the Data Privacy Act and other applicable laws, rules, and regulations.</li>
-                    </ol>
-
-                    <p className="text-[12px] mb-4">
-                      Signed this <strong>{jsDayOrdinal} day of {jsMonthName}, {jsYear}</strong> in the City / Municipality of Calumpit.
-                    </p>
-
-                    <div className="flex justify-between items-start mt-12 mb-4 px-4">
-                      <div className="min-w-[250px]">
-                        <p className="text-[13px] font-semibold mb-20">Signed:</p>
-                        <div className="relative inline-block text-left">
-                          {request.applicant_signature && (
-                            <div className="absolute left-0 bottom-4 w-48 h-20 pointer-events-none">
-                              <img
-                                src={request.applicant_signature}
-                                alt="Applicant Signature"
-                                className="w-full h-full object-contain mix-blend-multiply"
-                              />
-                            </div>
-                          )}
-                          <p className="font-bold uppercase text-[15px] text-gray-900 tracking-wide">{formData.fullName}</p>
-                          <p className="font-bold text-[12px] text-gray-800 tracking-normal">FIRST TIME JOBSEEKER</p>
-                        </div>
-                      </div>
-                      <div className="min-w-[250px]">
-                        <p className="text-[13px] font-semibold mb-20">Witnessed by:</p>
-                        <div className="relative inline-block text-left">
-                          {effectiveWitnessSignature && (
-                            <div className="absolute left-1/2 -translate-x-1/2 bottom-1 w-56 h-28 pointer-events-none">
-                              <img
-                                src={effectiveWitnessSignature}
-                                alt="Witness Signature"
-                                className="w-full h-full object-contain mix-blend-multiply"
-                              />
-                            </div>
-                          )}
-                          <p className="font-bold uppercase text-[15px] text-gray-900 tracking-wide">{witnessSignerName || councilorWitnessName}</p>
-                          <p className="font-bold text-[12px] text-gray-800 tracking-normal">BARANGAY COUNCILOR</p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div
-                  className={`w-full ${residencyPhoto ? "space-y-3" : isCohabitation ? "space-y-4" : "space-y-5"} text-justify leading-snug`}
-                  style={{
-                    fontSize: isCohabitation
-                      ? "12px"
-                      : bodyStyle.textSize
-                        ? `${bodyStyle.textSize}px`
-                        : certBodyFontPx,
-                  }}
-                >
-                  {residencyPhoto ? (
-                    <div className="relative mb-3">
-                      <div className="pr-[152px]">
-                        <p className={`${certToWhomClass} mb-2`}>
-                          TO WHOM IT MAY CONCERN:
-                        </p>
-                        <p className="text-left leading-relaxed">
-                          This is to certify that below mentioned person is a bona fide resident of this barangay as detailed below:
-                        </p>
-                      </div>
-                      <div className="absolute right-0 -top-5 w-[136px] h-[136px] rounded-sm overflow-hidden bg-white">
-                        <img
-                          src={residencyPhoto}
-                          alt="Resident"
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="flex justify-between items-center mb-3">
-                        <p className={isCohabitation ? "font-bold text-[13px]" : certToWhomClass}>TO WHOM IT MAY CONCERN:</p>
-                      </div>{" "}
-                      {/* Date removed for Indigency as per new layout */}
-                    </>
-                  )}
-                  <>
-                    {!residencyPhoto && (
-                      <div className="text-left mb-4 leading-relaxed">
-                        {isNaturalDeath ? (
-                          <p>
-                            This is to certify that below mentioned person, a bona
-                            fide resident of this barangay has died at his
-                            residence and classified as "Natural Death":
-                          </p>
-                        ) : isGuardianship ? (
-                          <p className="uppercase">
-                            THIS IS TO CERTIFY THAT BELOW PERSON IS UNDER THE
-                            GUARDIANSHIP OF{" "}
-                            <span className="font-bold">
-                              {formData.guardianName?.toUpperCase() ||
-                                "_________________________________"}
-                            </span>
-                            , BOTH BONA FIDE RESIDENTS OF THIS BARANGAY:
-                          </p>
-                        ) : isCohabitation ? (
-                          <p className="uppercase">
-                            THIS IS TO CERTIFY THAT BELOW MENTIONED PERSONS, BONA
-                            FIDE RESIDENTS OF THIS BARANGAY AT{" "}
-                            <span className="font-bold">
-                              {stripProvinceOf(formData.address)?.toUpperCase() ||
-                                "____________________"}
-                            </span>
-                            , ARE LIVING TOGETHER IN COMMON HOUSE (YET TO UNDERGO
-                            CHURCH / CIVIL WEDDING) AS DETAILED BELOW:
+                        {isNaturalDeath ||
+                          isGuardianship ||
+                          isCohabitation ||
+                          isSamePerson ? (
+                          <p
+                            className={`${isSamePerson ? "mb-6" : isCohabitation ? "mb-4" : "mb-10"} text-left leading-relaxed ${isGuardianship || isCohabitation ? "uppercase" : ""}`}
+                          >
+                            Issued this{" "}
+                            {isSamePerson ? issuedDate : issuedDate.toUpperCase()}{" "}
+                            at Barangay Iba O' Este, Calumpit, Bulacan upon the
+                            request of{" "}
+                            <span
+                              className={
+                                isGuardianship || isCohabitation || isSamePerson
+                                  ? ""
+                                  : "font-bold"
+                              }
+                            >
+                              {isGuardianship || isCohabitation || isSamePerson
+                                ? isSamePerson
+                                  ? "above mentioned persons"
+                                  : "ABOVE MENTIONED PERSONS"
+                                : formData.requestorName
+                                  ? formData.requestorName.toUpperCase()
+                                  : "THE ABOVE PERSON'S RELATIVES"}
+                            </span>{" "}
+                            for any legal purposes it may serve.
                           </p>
                         ) : isMedicoLegal ? (
                           <div className="space-y-6">
-                            <p className="font-bold uppercase">GREETINGS!</p>
-                            <p className="uppercase">
-                              KINDLY REQUESTING YOUR GOOD OFFICE TO FURNISH US A
-                              COPY OF "MEDICO LEGAL" OF YOUR BELOW MENTIONED
-                              PATIENT IN AIDE OF RECONCILIATORY MEETING / HEARING
-                              OF INVOLVED INDIVIDUALS TO BE HELD IN THIS BARANGAY
-                              AS DETAILED BELOW:
+                            <p className="text-left leading-relaxed uppercase">
+                              YOU MAY PLEASE HANDOVER THE REQUESTED "MEDICO LEGAL"
+                              TO YOUR ABOVE PATIENT DIRECTLY. PRAYING FOR YOUR
+                              FAVORABLE RESPONSE AND ASSISTANCE. KEEP SAFE AND GOD
+                              BLESS!
                             </p>
                           </div>
-                        ) : isSamePerson ? (
-                          <p>
-                            This is to certify that below names belongs to one and
-                            the same person, bona fide resident of this barangay
-                            as described herein:
-                          </p>
                         ) : (
-                          <p>
-                            {request.certificate_type === "barangay_clearance" ||
-                              request.certificate_type === "first_time_job_seeker"
-                              ? "This is to certify that below mentioned person is a bona fide resident of this barangay and has no derogatory record as of date mentioned below:"
-                              : request.certificate_type ===
-                                "certificate_of_indigency"
-                                ? 'This is to certify that below mentioned person is a bona fide resident and their family belongs to the "Indigent Families" of this barangay as of date mentioned below. Further certifying that their income is not enough to sustain and support their basic needs:'
-                                : "This is to certify that below mentioned person is a bona fide resident of this barangay as detailed below:"}
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    <div className={`${residencyPhoto ? "mb-3" : "mb-6"} space-y-1`}>
-                      {(() => {
-                        const getLabels = () => {
-                          if (isMedicoLegal) {
-                            return [
-                              ["REQUEST DATE", issuedDate.toUpperCase()],
-                              ["NAME", formData.fullName?.toUpperCase()],
-                              ["AGE", formData.age],
-                              [
-                                "SEX",
-                                formatSexFull(
-                                  request.sex ||
-                                  formData.sex ||
-                                  "N/A"
-                                ),
-                              ],
-                              [
-                                "RESIDENTIAL ADDRESS",
-                                stripProvinceOf(formData.address)?.toUpperCase(),
-                              ],
-                              [
-                                "DATE OF BIRTH",
-                                formData.dateOfBirth
-                                  ? new Date(formData.dateOfBirth)
-                                    .toLocaleDateString("en-US", {
-                                      year: "numeric",
-                                      month: "long",
-                                      day: "numeric",
-                                    })
-                                    .toUpperCase()
-                                  : "N/A",
-                              ],
-                              [
-                                "DATE OF EXAMINATION",
-                                formData.date_of_examination ||
-                                  formData.dateOfExamination
-                                  ? new Date(
-                                    formData.date_of_examination ||
-                                    formData.dateOfExamination,
-                                  )
-                                    .toLocaleDateString("en-US", {
-                                      year: "numeric",
-                                      month: "long",
-                                      day: "numeric",
-                                    })
-                                    .toUpperCase()
-                                  : "NOT RECORDED",
-                              ],
-                              [
-                                "USAPING BARANGAY NO.",
-                                formData.usaping_barangay ||
-                                formData.usapingBarangay ||
-                                "NOT RECORDED",
-                              ],
-                              [
-                                "DATE OF HEARING",
-                                formData.date_of_hearing ||
-                                  formData.dateOfHearing
-                                  ? new Date(
-                                    formData.date_of_hearing ||
-                                    formData.dateOfHearing,
-                                  )
-                                    .toLocaleDateString("en-US", {
-                                      year: "numeric",
-                                      month: "long",
-                                      day: "numeric",
-                                    })
-                                    .toUpperCase()
-                                  : "NOT RECORDED",
-                              ],
-                            ];
-                          }
-
-                          const formatCohabDob = (dob) =>
-                            dob
-                              ? new Date(dob)
-                                .toLocaleDateString("en-US", {
-                                  year: "numeric",
-                                  month: "long",
-                                  day: "numeric",
-                                })
-                                .toUpperCase()
-                              : "";
-                          const cohabPersonA = {
-                            name: formData.fullName?.toUpperCase(),
-                            age: formData.age,
-                            sex: formatSexFull(formData.sex),
-                            dob: formatCohabDob(formData.dateOfBirth),
-                          };
-                          const cohabPersonB = {
-                            name: formData.partnerFullName?.toUpperCase(),
-                            age: formData.partnerAge,
-                            sex: formatSexFull(formData.partnerSex),
-                            dob: formatCohabDob(formData.partnerDateOfBirth),
-                          };
-                          const shouldSwapCohabOrder =
-                            isCohabitation &&
-                            String(cohabPersonA.sex || "").toUpperCase() !== "MALE" &&
-                            String(cohabPersonB.sex || "").toUpperCase() === "MALE";
-                          const firstCohabPerson = shouldSwapCohabOrder
-                            ? cohabPersonB
-                            : cohabPersonA;
-                          const secondCohabPerson = shouldSwapCohabOrder
-                            ? cohabPersonA
-                            : cohabPersonB;
-
-                          let baseLabels = isCohabitation
-                            ? [
-                              ["NAME", firstCohabPerson.name],
-                              ["AGE", firstCohabPerson.age],
-                              ["SEX", firstCohabPerson.sex],
-                              ["DATE OF BIRTH", firstCohabPerson.dob],
-                            ]
-                            : [
-                              ["NAME", formData.fullName?.toUpperCase()],
-                              ["AGE", formData.age],
-                              ["SEX", formatSexFull(formData.sex)],
-                              [
-                                "CIVIL STATUS",
-                                formatCivilStatusFull(formData.civilStatus),
-                              ],
-                              [
-                                "RESIDENTIAL ADDRESS",
-                                stripProvinceOf(formData.address)?.toUpperCase(),
-                              ],
-                            ];
-
-                          let extraLabels = [];
-                          if (isNaturalDeath) {
-                            extraLabels = [
-                              [
-                                "DATE OF DEATH",
-                                formData.dateOfDeath
-                                  ? new Date(formData.dateOfDeath)
-                                    .toLocaleDateString("en-US", {
-                                      year: "numeric",
-                                      month: "long",
-                                      day: "numeric",
-                                    })
-                                    .toUpperCase()
-                                  : "",
-                              ],
-                              [
-                                "CAUSE OF DEATH",
-                                formData.causeOfDeath?.toUpperCase(),
-                              ],
-                              [
-                                "COVID-19 RELATED",
-                                formData.covidRelated?.toUpperCase(),
-                              ],
-                            ];
-                          } else if (isGuardianship) {
-                            extraLabels = [
-                              [
-                                "DATE OF BIRTH",
-                                formData.dateOfBirth
-                                  ? new Date(formData.dateOfBirth)
-                                    .toLocaleDateString("en-US", {
-                                      year: "numeric",
-                                      month: "long",
-                                      day: "numeric",
-                                    })
-                                    .toUpperCase()
-                                  : "",
-                              ],
-                              [
-                                "GUARDIAN'S RELATIONSHIP",
-                                formData.guardianRelationship?.toUpperCase(),
-                              ],
-                            ];
-                          } else if (isCohabitation) {
-                            extraLabels = [
-                              ["NAME", secondCohabPerson.name],
-                              ["AGE", secondCohabPerson.age],
-                              ["SEX", secondCohabPerson.sex],
-                              ["DATE OF BIRTH", secondCohabPerson.dob],
-                              ["NO. OF CHILDREN", formData.noOfChildren],
-                              [
-                                "DURATION",
-                                `${formData.livingTogetherYears} YEAR(S) AND ${formData.livingTogetherMonths} MONTH(S)`,
-                              ],
-                            ];
-                          } else {
-                            extraLabels = [
-                              [
-                                "DATE OF BIRTH",
-                                formData.dateOfBirth
-                                  ? new Date(formData.dateOfBirth)
-                                    .toLocaleDateString("en-US", {
-                                      year: "numeric",
-                                      month: "long",
-                                      day: "numeric",
-                                    })
-                                    .toUpperCase()
-                                  : "",
-                              ],
-                              [
-                                "PLACE OF BIRTH",
-                                formData.placeOfBirth?.toUpperCase(),
-                              ],
-                            ];
-                          }
-
-                          if (isSamePerson) {
-                            // Override entirely for same person
-                            return [
-                              ["Name (1)", name1?.toUpperCase()],
-                              ["Name (2)", name2?.toUpperCase()],
-                              [
-                                "Residential Address",
-                                stripProvinceOf(formData.address)?.toUpperCase(),
-                              ],
-                              ["Age", formData.age],
-                              ["Sex", formatSexFull(formData.sex)],
-                              [
-                                "Civil Status",
-                                formatCivilStatusFull(formData.civilStatus),
-                              ],
-                              [
-                                "Date of Birth",
-                                formData.dateOfBirth
-                                  ? new Date(formData.dateOfBirth)
-                                    .toLocaleDateString("en-US", {
-                                      year: "numeric",
-                                      month: "long",
-                                      day: "numeric",
-                                    })
-                                    .toUpperCase()
-                                  : "",
-                              ],
-                            ];
-                          }
-
-                          return baseLabels.concat(extraLabels);
-                        };
-
-                        return getLabels().map(([label, value], idx) => {
-                          const isPartnerSeparator =
-                            isCohabitation && idx === 4;
-                          const isCohabChildrenSeparator =
-                            isCohabitation && idx === 8;
-                          const isMedicoExam =
-                            isMedicoLegal && label === "DATE OF EXAMINATION";
-                          const isBoldRow =
-                            isMedicoLegal &&
-                            (label === "USAPING BARANGAY NO." ||
-                              label === "DATE OF HEARING");
-
-                          return (
-                            <div
-                              key={`${label}-${idx}`}
-                              className={`grid grid-cols-[180px_10px_1fr] items-baseline text-black ${isBoldRow ? "font-bold" : ""}`}
-                              style={{
-                                marginTop:
-                                  isPartnerSeparator || isCohabChildrenSeparator
-                                    ? "16px"
-                                    : "0",
-                              }}
-                            >
-                              <span
-                                className={
-                                  isSamePerson ? "font-bold" : "font-normal"
-                                }
-                              >
-                                {isMedicoExam ? (
-                                  <div className="flex flex-col">
-                                    <span>DATE OF EXAMINATION /</span>
-                                    <span>CONFINEMENT</span>
-                                  </div>
-                                ) : (
-                                  label
-                                )}
-                              </span>
-                              <span className="font-normal">:</span>
-                              <span
-                                className={
-                                  label === "NAME" ||
-                                    label === "Name" ||
-                                    isBoldRow ||
-                                    isSamePerson
-                                    ? "font-bold"
-                                    : "font-normal"
-                                }
-                              >
-                                {String(
-                                  value || "_________________",
-                                ).toUpperCase()}
-                              </span>
+                          <>
+                            <div className="mb-3">
+                              <p className="mb-2">
+                                Being issued upon the request of above mentioned
+                                person for below purpose(s):
+                              </p>
+                              <div className="pl-8 space-y-1 font-bold">
+                                {(() => {
+                                  const purposes = splitPurposesList(specificPurpose || formData.purpose);
+                                  if (purposes.length === 0) {
+                                    return <p>• PURPOSE NOT SPECIFIED</p>;
+                                  }
+                                  return purposes.map((item, idx) => (
+                                    <div key={idx} className="flex gap-2">
+                                      <span>{idx + 1}.</span>
+                                      <span>{item.toUpperCase()}</span>
+                                    </div>
+                                  ));
+                                })()}
+                              </div>
                             </div>
-                          );
-                        });
-                      })()}
-                    </div>
 
-                    {isNaturalDeath ||
-                      isGuardianship ||
-                      isCohabitation ||
-                      isSamePerson ? (
-                      <p
-                        className={`${isSamePerson ? "mb-6" : isCohabitation ? "mb-4" : "mb-10"} text-left leading-relaxed ${isGuardianship || isCohabitation ? "uppercase" : ""}`}
-                      >
-                        Issued this{" "}
-                        {isSamePerson ? issuedDate : issuedDate.toUpperCase()}{" "}
-                        at Barangay Iba O' Este, Calumpit, Bulacan upon the
-                        request of{" "}
-                        <span
-                          className={
-                            isGuardianship || isCohabitation || isSamePerson
-                              ? ""
-                              : "font-bold"
-                          }
+                            <p className={`${request.residents?.pending_case ? "mb-3" : "mb-4"} text-left`}>
+                              Issued this {issuedDate} at Barangay Iba O' Este,
+                              Calumpit, Bulacan.
+                            </p>
+                            {request.residents?.pending_case && (
+                              <div className="flex justify-end mb-8">
+                                <table className="border-collapse text-left text-[14px] leading-snug text-red-700 w-1/2">
+                                  <thead>
+                                    <tr>
+                                      <th className="border border-red-700 px-2 py-1 font-bold w-[72px]">
+                                        Item
+                                      </th>
+                                      <th className="border border-red-700 px-2 py-1 font-bold w-[150px]">
+                                        Usaping Barangay Blg.
+                                      </th>
+                                      <th className="border border-red-700 px-2 py-1 font-bold">
+                                        Case Description
+                                      </th>
+                                      <th className="border border-red-700 px-2 py-1 font-bold w-[100px]">
+                                        Status
+                                      </th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {pendingCaseRows(request.residents.case_record_history).map((row) => (
+                                      <tr key={row.sn}>
+                                        <td className="border border-red-700 px-2 py-1 align-top whitespace-nowrap">
+                                          {row.sn}
+                                        </td>
+                                        <td className="border border-red-700 px-2 py-1 align-top whitespace-nowrap">
+                                          {row.caseNo}
+                                        </td>
+                                        <td className="border border-red-700 px-2 py-1 align-top">
+                                          {row.description}
+                                        </td>
+                                        <td className="border border-red-700 px-2 py-1 align-top font-bold whitespace-nowrap">
+                                          {row.status}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
+                          </>
+                        )}
+
+                        {/* Unified Signature Section (Left Aligned for All) */}
+                        <div
+                          className="relative text-left"
+                          style={{
+                            marginTop: isCohabitation
+                              ? "28px"
+                              : isSamePerson
+                                ? "60px"
+                                : isGuardianship || isMedicoLegal
+                                  ? "80px"
+                                  : request.certificate_type ===
+                                    "certificate_of_indigency"
+                                    ? "34px"
+                                    : "40px",
+                            // One line (~14px) higher than default clearance layout.
+                            top:
+                              isSamePerson ||
+                                isGuardianship ||
+                                isCohabitation ||
+                                isMedicoLegal ||
+                                request.certificate_type === "certificate_of_indigency"
+                                ? undefined
+                                : "26px",
+                          }}
                         >
-                          {isGuardianship || isCohabitation || isSamePerson
-                            ? isSamePerson
-                              ? "above mentioned persons"
-                              : "ABOVE MENTIONED PERSONS"
-                            : formData.requestorName
-                              ? formData.requestorName.toUpperCase()
-                              : "THE ABOVE PERSON'S RELATIVES"}
-                        </span>{" "}
-                        for any legal purposes it may serve.
-                      </p>
-                    ) : isMedicoLegal ? (
-                      <div className="space-y-6">
-                        <p className="text-left leading-relaxed uppercase">
-                          YOU MAY PLEASE HANDOVER THE REQUESTED "MEDICO LEGAL"
-                          TO YOUR ABOVE PATIENT DIRECTLY. PRAYING FOR YOUR
-                          FAVORABLE RESPONSE AND ASSISTANCE. KEEP SAFE AND GOD
-                          BLESS!
-                        </p>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="mb-3">
-                          <p className="mb-2">
-                            Being issued upon the request of above mentioned
-                            person for below purpose(s):
-                          </p>
-                          <div className="pl-8 space-y-1 font-bold">
-                            {(() => {
-                              const purposes = splitPurposesList(specificPurpose || formData.purpose);
-                              if (purposes.length === 0) {
-                                return <p>• PURPOSE NOT SPECIFIED</p>;
-                              }
-                              return purposes.map((item, idx) => (
-                                <div key={idx} className="flex gap-2">
-                                  <span>{idx + 1}.</span>
-                                  <span>{item.toUpperCase()}</span>
+                          {isNaturalDeath && <div className="h-6"></div>}
+                          {!isNaturalDeath &&
+                            !isGuardianship &&
+                            !isCohabitation &&
+                            !isMedicoLegal &&
+                            !isSamePerson &&
+                            request.certificate_type !== "certificate_of_indigency" && (
+                              <div className="mb-4">
+                                <div className="border-t border-black w-64 pt-1">
+                                  <p className="text-[14px]">
+                                    Resident's Signature / Thumb Mark
+                                  </p>
                                 </div>
-                              ));
-                            })()}
+                              </div>
+                            )}
+
+                          <div
+                            className="text-left mb-2 self-start cert-captain-signature-block relative"
+                            style={{ top: "24px" }}
+                          >
+                            <div
+                              className={`flex items-start justify-between gap-4 ${isSamePerson ? "mb-24" : request.certificate_type === "certificate_of_indigency" ? "mb-14" : "mb-14"}`}
+                            >
+                              <p
+                                className={`font-bold text-[14px] shrink-0 text-gray-900 ${isIndigencyCert && showGuardianOnMinorCertPreview ? "m-0" : ""}`}
+                              >
+                                TRULY YOURS,
+                              </p>
+                              {showGuardianOnMinorCertPreview && (
+                                <div
+                                  className={`text-right max-w-[320px] min-w-[240px] shrink-0 ml-auto ${isIndigencyCert && showGuardianOnMinorCertPreview ? "mt-[2.8em]" : "-mt-7"}`}
+                                >
+                                  <div className="border-b border-black w-full pb-0 mb-1" />
+                                  <p className="text-[14px] text-gray-900 leading-snug break-words mb-0.5 mt-0 font-normal">
+                                    {String(formData.guardianName || "").trim()}
+                                  </p>
+                                  <p className="text-[14px] text-gray-900 leading-snug mt-0 font-normal whitespace-nowrap">
+                                    {formData.guardianRelationship
+                                      ? labelForGuardianRelationshipToApplicant(
+                                        formData.guardianRelationship,
+                                        "en",
+                                      )
+                                      : "____________"}{" "}
+                                    / Guardian&apos;s Signature
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="relative inline-block">
+                              <div className="flex items-center gap-1 relative z-10">
+                                <div className="relative">
+                                  {effectiveSignature && (
+                                    <>
+                                      <div
+                                        className="absolute left-1/2 top-1/2 -translate-x-[58%] -translate-y-[55%] w-[30rem] h-64 pointer-events-none flex items-center justify-center z-20"
+                                        style={{ mixBlendMode: "multiply" }}
+                                      >
+                                        <img
+                                          src={effectiveSignature}
+                                          className="w-full h-full object-contain"
+                                          alt="Chairman signature"
+                                        />
+                                      </div>
+                                      <div className="absolute left-[78%] top-0 -translate-y-[140%] text-[5px] text-gray-400 whitespace-nowrap opacity-70 font-medium z-30 flex flex-col leading-tight border-l border-gray-300 pl-1">
+                                        <span className="font-bold text-gray-500">{captainName}</span>
+                                        <span>
+                                          {new Date(
+                                            effectiveCaptain?.created_at || Date.now(),
+                                          ).toLocaleDateString("en-US")}
+                                        </span>
+                                        <span>
+                                          {new Date(
+                                            effectiveCaptain?.created_at || Date.now(),
+                                          ).toLocaleTimeString("en-US", {
+                                            hour: "2-digit",
+                                            minute: "2-digit",
+                                            hour12: true,
+                                          })}
+                                        </span>
+                                      </div>
+                                    </>
+                                  )}
+                                  <p
+                                    className="uppercase font-bold mb-0 whitespace-nowrap"
+                                    style={{ fontSize: "20px" }}
+                                  >
+                                    {captainName}
+                                  </p>
+                                </div>
+                                {secretaryApproval?.signature_data &&
+                                  secretaryApproval.signature_data !==
+                                  effectiveWitnessSignature && (
+                                    <div className="h-12 w-28 pointer-events-none mb-1 -ml-3 flex items-center gap-1">
+                                      <img
+                                        src={secretaryApproval.signature_data}
+                                        className="h-full w-full object-contain mix-blend-multiply"
+                                        alt="Sec Sig"
+                                      />
+                                      <div className="text-[5px] text-gray-400 whitespace-nowrap leading-tight flex flex-col self-end mb-2 opacity-70 font-medium border-l border-gray-300 pl-1">
+                                        <span className="font-bold text-gray-500">{secretaryName}</span>
+                                        <span>
+                                          {new Date(
+                                            secretaryApproval.created_at,
+                                          ).toLocaleDateString("en-US")}
+                                        </span>
+                                        <span>
+                                          {new Date(
+                                            secretaryApproval.created_at,
+                                          ).toLocaleTimeString("en-US", {
+                                            hour: "2-digit",
+                                            minute: "2-digit",
+                                            hour12: true,
+                                          })}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  )}
+                              </div>
+
+                              <div className="relative flex items-center z-10 w-full mb-2 -mt-1.5">
+                                <div className="flex flex-col">
+                                  <p className="text-[14px] font-bold shrink-0 leading-tight">
+                                    {detectedRole || "BARANGAY CHAIRMAN"}
+                                  </p>
+                                  {uniqueProcessorCodes && (
+                                    <p className="text-[9px] font-bold text-gray-500 mt-0.5 shrink-0 leading-tight">
+                                      {uniqueProcessorCodes}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
                           </div>
                         </div>
-
-                        <p className={`${request.residents?.pending_case ? "mb-3" : "mb-4"} text-left`}>
-                          Issued this {issuedDate} at Barangay Iba O' Este,
-                          Calumpit, Bulacan.
-                        </p>
-                        {request.residents?.pending_case && (
-                          <div className="flex justify-end mb-8">
-                            <table className="border-collapse text-left text-[14px] leading-snug text-red-700 w-1/2">
-                              <thead>
-                                <tr>
-                                  <th className="border border-red-700 px-2 py-1 font-bold w-[72px]">
-                                    Item
-                                  </th>
-                                  <th className="border border-red-700 px-2 py-1 font-bold w-[150px]">
-                                    Usaping Barangay Blg.
-                                  </th>
-                                  <th className="border border-red-700 px-2 py-1 font-bold">
-                                    Case Description
-                                  </th>
-                                  <th className="border border-red-700 px-2 py-1 font-bold w-[100px]">
-                                    Status
-                                  </th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {pendingCaseRows(request.residents.case_record_history).map((row) => (
-                                  <tr key={row.sn}>
-                                    <td className="border border-red-700 px-2 py-1 align-top whitespace-nowrap">
-                                      {row.sn}
-                                    </td>
-                                    <td className="border border-red-700 px-2 py-1 align-top whitespace-nowrap">
-                                      {row.caseNo}
-                                    </td>
-                                    <td className="border border-red-700 px-2 py-1 align-top">
-                                      {row.description}
-                                    </td>
-                                    <td className="border border-red-700 px-2 py-1 align-top font-bold whitespace-nowrap">
-                                      {row.status}
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        )}
                       </>
+                    </div>
+              )}
+
+                    {isInspectionForm && (
+                      <div
+                        className="inspection-page-bottom-spacer flex-1 min-h-0"
+                        aria-hidden
+                      />
                     )}
 
-                    {/* Unified Signature Section (Left Aligned for All) */}
+                    {/* Bottom Anchored Footer Block (QR Code on right, Address/Contact at bottom) */}
                     <div
-                      className="relative text-left"
-                      style={{
-                        marginTop: isCohabitation
-                          ? "28px"
-                          : isSamePerson
-                            ? "60px"
-                            : isGuardianship || isMedicoLegal
-                              ? "80px"
-                              : request.certificate_type ===
-                                "certificate_of_indigency"
-                                ? "34px"
-                                : "40px",
-                        // One line (~14px) higher than default clearance layout.
-                        top:
-                          isSamePerson ||
-                            isGuardianship ||
-                            isCohabitation ||
-                            isMedicoLegal ||
-                            request.certificate_type === "certificate_of_indigency"
-                            ? undefined
-                            : "26px",
-                      }}
+                      className={`cert-footer-anchor w-full shrink-0 pt-0 ${isInspectionForm ? "mt-auto inspection-cert-footer" : "mt-auto"
+                        }`}
                     >
-                      {isNaturalDeath && <div className="h-6"></div>}
-                      {!isNaturalDeath &&
-                        !isGuardianship &&
-                        !isCohabitation &&
-                        !isMedicoLegal &&
-                        !isSamePerson &&
-                        request.certificate_type !== "certificate_of_indigency" && (
-                          <div className="mb-4">
-                            <div className="border-t border-black w-64 pt-1">
-                              <p className="text-[14px]">
-                                Resident's Signature / Thumb Mark
-                              </p>
-                            </div>
-                          </div>
-                        )}
-
                       <div
-                        className="text-left mb-2 self-start cert-captain-signature-block relative"
-                        style={{ top: "24px" }}
+                        className={`w-full flex items-end gap-4 mb-1 ${isInspectionForm ? "" : "justify-between"
+                          }`}
                       >
-                        <div
-                          className={`flex items-start justify-between gap-4 ${isSamePerson ? "mb-24" : request.certificate_type === "certificate_of_indigency" ? "mb-14" : "mb-14"}`}
-                        >
-                          <p
-                            className={`font-bold text-[14px] shrink-0 text-gray-900 ${isIndigencyCert && showGuardianOnMinorCertPreview ? "m-0" : ""}`}
-                          >
-                            TRULY YOURS,
-                          </p>
-                          {showGuardianOnMinorCertPreview && (
-                            <div
-                              className={`text-right max-w-[320px] min-w-[240px] shrink-0 ml-auto ${isIndigencyCert && showGuardianOnMinorCertPreview ? "mt-[2.8em]" : "-mt-7"}`}
-                            >
-                              <div className="border-b border-black w-full pb-0 mb-1" />
-                              <p className="text-[14px] text-gray-900 leading-snug break-words mb-0.5 mt-0 font-normal">
-                                {String(formData.guardianName || "").trim()}
-                              </p>
-                              <p className="text-[14px] text-gray-900 leading-snug mt-0 font-normal whitespace-nowrap">
-                                {formData.guardianRelationship
-                                  ? labelForGuardianRelationshipToApplicant(
-                                    formData.guardianRelationship,
-                                    "en",
-                                  )
-                                  : "____________"}{" "}
-                                / Guardian&apos;s Signature
-                              </p>
-                            </div>
+                        <div className="text-left flex-1 min-w-0">
+                          {isOnlineDelivery && !isInspectionForm && (
+                            <p className="italic text-gray-500 text-[10px] leading-snug">
+                              This is a computer-generated document. The dry seal is replaced with a system-generated QR code—scan it to verify.
+                            </p>
                           )}
                         </div>
+                        {!isInspectionForm && (
+                          <CertificateVerifyQR
+                            request={request}
+                            tenantId={request.tenant_id}
+                            qrSize={64}
+                            className="shrink-0 print:shrink-0"
+                          />
+                        )}
+                      </div>
 
-                        <div className="relative inline-block">
-                          <div className="flex items-center gap-1 relative z-10">
-                            <div className="relative">
-                              {effectiveSignature && (
-                                <>
-                                  <div
-                                    className="absolute left-1/2 top-1/2 -translate-x-[58%] -translate-y-[55%] w-[30rem] h-64 pointer-events-none flex items-center justify-center z-20"
-                                    style={{ mixBlendMode: "multiply" }}
-                                  >
-                                    <img
-                                      src={effectiveSignature}
-                                      className="w-full h-full object-contain"
-                                      alt="Chairman signature"
-                                    />
-                                  </div>
-                                  <div className="absolute left-[78%] top-0 -translate-y-[140%] text-[5px] text-gray-400 whitespace-nowrap opacity-70 font-medium z-30 flex flex-col leading-tight border-l border-gray-300 pl-1">
-                                    <span className="font-bold text-gray-500">{captainName}</span>
-                                    <span>
-                                      {new Date(
-                                        effectiveCaptain?.created_at || Date.now(),
-                                      ).toLocaleDateString("en-US")}
-                                    </span>
-                                    <span>
-                                      {new Date(
-                                        effectiveCaptain?.created_at || Date.now(),
-                                      ).toLocaleTimeString("en-US", {
-                                        hour: "2-digit",
-                                        minute: "2-digit",
-                                        hour12: true,
-                                      })}
-                                    </span>
-                                  </div>
-                                </>
-                              )}
-                              <p
-                                className="uppercase font-bold mb-0 whitespace-nowrap"
-                                style={{ fontSize: "20px" }}
-                              >
-                                {captainName}
-                              </p>
-                            </div>
-                            {secretaryApproval?.signature_data &&
-                              secretaryApproval.signature_data !==
-                              effectiveWitnessSignature && (
-                                <div className="h-12 w-28 pointer-events-none mb-1 -ml-3 flex items-center gap-1">
-                                  <img
-                                    src={secretaryApproval.signature_data}
-                                    className="h-full w-full object-contain mix-blend-multiply"
-                                    alt="Sec Sig"
-                                  />
-                                  <div className="text-[5px] text-gray-400 whitespace-nowrap leading-tight flex flex-col self-end mb-2 opacity-70 font-medium border-l border-gray-300 pl-1">
-                                    <span className="font-bold text-gray-500">{secretaryName}</span>
-                                    <span>
-                                      {new Date(
-                                        secretaryApproval.created_at,
-                                      ).toLocaleDateString("en-US")}
-                                    </span>
-                                    <span>
-                                      {new Date(
-                                        secretaryApproval.created_at,
-                                      ).toLocaleTimeString("en-US", {
-                                        hour: "2-digit",
-                                        minute: "2-digit",
-                                        hour12: true,
-                                      })}
-                                    </span>
-                                  </div>
-                                </div>
-                              )}
-                          </div>
-
-                          <div className="relative flex items-center z-10 w-full mb-2 -mt-1.5">
-                            <div className="flex flex-col">
-                              <p className="text-[14px] font-bold shrink-0 leading-tight">
-                                {detectedRole || "BARANGAY CHAIRMAN"}
-                              </p>
-                              {uniqueProcessorCodes && (
-                                <p className="text-[9px] font-bold text-gray-500 mt-0.5 shrink-0 leading-tight">
-                                  {uniqueProcessorCodes}
-                                </p>
-                              )}
-                            </div>
-                          </div>
+                      {/* Footer Divider and info */}
+                      <div
+                        className={`w-full border-t border-gray-400 pt-1 leading-tight pb-0.5 shrink-0 ${isInspectionForm ? "text-[10px]" : "text-[11px]"
+                          }`}
+                      >
+                        <div className="flex flex-col items-start text-gray-700 gap-0.5">
+                          <p>
+                            <strong>Address:</strong> {officials.contactInfo?.address}
+                          </p>
+                          <p>
+                            <strong>Contact:</strong>{" "}
+                            {officials.contactInfo?.contactPerson} Tel No.:{" "}
+                            {officials.contactInfo?.telephone} email: {" "}
+                            {officials.contactInfo?.email}
+                          </p>
                         </div>
                       </div>
                     </div>
-                  </>
-                </div>
-              )}
-
-              {isInspectionForm && (
-                <div
-                  className="inspection-page-bottom-spacer flex-1 min-h-0"
-                  aria-hidden
-                />
-              )}
-
-              {/* Bottom Anchored Footer Block (QR Code on right, Address/Contact at bottom) */}
-              <div
-                className={`cert-footer-anchor w-full shrink-0 pt-0 ${isInspectionForm ? "mt-auto inspection-cert-footer" : "mt-auto"
-                  }`}
-              >
-                <div
-                  className={`w-full flex items-end gap-4 mb-1 ${isInspectionForm ? "" : "justify-between"
-                    }`}
-                >
-                  <div className="text-left flex-1 min-w-0">
-                    {isOnlineDelivery && !isInspectionForm && (
-                      <p className="italic text-gray-500 text-[10px] leading-snug">
-                        This is a computer-generated document. The dry seal is replaced with a system-generated QR code—scan it to verify.
-                      </p>
-                    )}
-                  </div>
-                  {!isInspectionForm && (
-                    <CertificateVerifyQR
-                      request={request}
-                      tenantId={request.tenant_id}
-                      qrSize={64}
-                      className="shrink-0 print:shrink-0"
-                    />
-                  )}
-                </div>
-
-                {/* Footer Divider and info */}
-                <div
-                  className={`w-full border-t border-gray-400 pt-1 leading-tight pb-0.5 shrink-0 ${isInspectionForm ? "text-[10px]" : "text-[11px]"
-                    }`}
-                >
-                  <div className="flex flex-col items-start text-gray-700 gap-0.5">
-                    <p>
-                      <strong>Address:</strong> {officials.contactInfo?.address}
-                    </p>
-                    <p>
-                      <strong>Contact:</strong>{" "}
-                      {officials.contactInfo?.contactPerson} Tel No.:{" "}
-                      {officials.contactInfo?.telephone} email: {" "}
-                      {officials.contactInfo?.email}
-                    </p>
                   </div>
                 </div>
-              </div>
-            </div>
+        </div>
           </div>
         </div>
-      </div>
-    </div>
-  );
+        );
 }
 
-// Confirm Pickup Modal Component
-function ConfirmPickupModal({
-  certificate,
-  onClose,
-  onConfirm,
-  pickupName,
-  setPickupName,
-  confirming,
-  getTypeLabel,
+        // Confirm Pickup Modal Component
+        function ConfirmPickupModal({
+          certificate,
+          onClose,
+          onConfirm,
+          pickupName,
+          setPickupName,
+          confirming,
+          getTypeLabel,
 }) {
-  useScrollLock(true);
-  const isOnlineDelivery = certificate.pickup_method === "online";
-  const recipientEmail = certificate.email || certificate.residents?.email || "";
-  const [deliveryMode, setDeliveryMode] = useState(isOnlineDelivery ? "email" : "pickup");
+          useScrollLock(true);
+        const isOnlineDelivery = certificate.pickup_method === "online";
+        const recipientEmail = certificate.email || certificate.residents?.email || "";
+        const [deliveryMode, setDeliveryMode] = useState(isOnlineDelivery ? "email" : "pickup");
 
-  const PICKUP_SLIDE_MS = 280;
-  const PICKUP_SLIDE_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
-  const [pickupSlideIn, setPickupSlideIn] = useState(false);
-  const pickupClosingRef = useRef(false);
-  const pickupCloseTimerRef = useRef(null);
+        const PICKUP_SLIDE_MS = 280;
+        const PICKUP_SLIDE_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+        const [pickupSlideIn, setPickupSlideIn] = useState(false);
+        const pickupClosingRef = useRef(false);
+        const pickupCloseTimerRef = useRef(null);
 
   const handleSmoothPickupClose = () => {
     if (confirming || pickupClosingRef.current) return;
-    pickupClosingRef.current = true;
-    setPickupSlideIn(false);
+        pickupClosingRef.current = true;
+        setPickupSlideIn(false);
     pickupCloseTimerRef.current = setTimeout(() => {
-      pickupClosingRef.current = false;
-      onClose();
+          pickupClosingRef.current = false;
+        onClose();
     }, PICKUP_SLIDE_MS);
   };
 
   useEffect(() => {
-    pickupClosingRef.current = false;
-    let raf1 = 0;
-    let raf2 = 0;
+          pickupClosingRef.current = false;
+        let raf1 = 0;
+        let raf2 = 0;
     raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => setPickupSlideIn(true));
+          raf2 = requestAnimationFrame(() => setPickupSlideIn(true));
     });
     const onKeyDown = (e) => {
       if (e.key === "Escape") handleSmoothPickupClose();
     };
-    document.addEventListener("keydown", onKeyDown);
+        document.addEventListener("keydown", onKeyDown);
     return () => {
-      cancelAnimationFrame(raf1);
-      cancelAnimationFrame(raf2);
-      clearTimeout(pickupCloseTimerRef.current);
-      document.removeEventListener("keydown", onKeyDown);
+          cancelAnimationFrame(raf1);
+        cancelAnimationFrame(raf2);
+        clearTimeout(pickupCloseTimerRef.current);
+        document.removeEventListener("keydown", onKeyDown);
     };
   }, []);
 
   const handleConfirm = () => {
     if (deliveryMode === "email") {
-      onConfirm("email");
+          onConfirm("email");
     } else {
       if (!pickupName.trim()) return;
-      onConfirm("pickup");
+        onConfirm("pickup");
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-[60] overflow-hidden">
-      <div
-        className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px]"
-        style={{
-          opacity: pickupSlideIn ? 1 : 0,
-          transition: `opacity ${PICKUP_SLIDE_MS}ms ${PICKUP_SLIDE_EASE}`,
-        }}
-        onClick={handleSmoothPickupClose}
-        onTouchMove={(e) => e.preventDefault()}
-      />
-
-      <div
-        className="fixed inset-y-0 right-0 z-10 h-full w-full sm:w-[min(96vw,34rem)] max-w-[100vw] bg-white rounded-none shadow-[-8px_0_28px_rgba(0,0,0,0.16)] border-l border-slate-200/90 flex flex-col overflow-hidden font-sans uppercase [&_.font-mono]:font-sans"
-        style={{
-          transform: pickupSlideIn ? "translate3d(0, 0, 0)" : "translate3d(100%, 0, 0)",
-          transition: `transform ${PICKUP_SLIDE_MS}ms ${PICKUP_SLIDE_EASE}`,
-          willChange: "transform",
-        }}
-      >
-        <div className={`px-5 py-3 flex items-center justify-between shrink-0 ${isOnlineDelivery ? "bg-gradient-to-r from-blue-600 to-blue-700" : "bg-gradient-to-r from-green-600 to-green-700"}`}>
-          <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2.5">
-            {isOnlineDelivery ? <Mail className="w-5 h-5" /> : <CheckCircle className="w-5 h-5" />}
-            {isOnlineDelivery ? "Send Certificate via Email" : "Confirm Certificate Pickup"}
-          </h3>
-          <button
+        return (
+        <div className="fixed inset-0 z-[60] overflow-hidden">
+          <div
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px]"
+            style={{
+              opacity: pickupSlideIn ? 1 : 0,
+              transition: `opacity ${PICKUP_SLIDE_MS}ms ${PICKUP_SLIDE_EASE}`,
+            }}
             onClick={handleSmoothPickupClose}
-            className="text-white/80 hover:text-white transition-colors p-1 rounded-lg hover:bg-white/10"
+            onTouchMove={(e) => e.preventDefault()}
+          />
+
+          <div
+            className="fixed inset-y-0 right-0 z-10 h-full w-full sm:w-[min(96vw,34rem)] max-w-[100vw] bg-white rounded-none shadow-[-8px_0_28px_rgba(0,0,0,0.16)] border-l border-slate-200/90 flex flex-col overflow-hidden font-sans uppercase [&_.font-mono]:font-sans"
+            style={{
+              transform: pickupSlideIn ? "translate3d(0, 0, 0)" : "translate3d(100%, 0, 0)",
+              transition: `transform ${PICKUP_SLIDE_MS}ms ${PICKUP_SLIDE_EASE}`,
+              willChange: "transform",
+            }}
           >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          <div className={`rounded-2xl p-5 border ${isOnlineDelivery ? "bg-blue-50 border-blue-100" : "bg-green-50 border-green-100"}`}>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <p className={`text-xs uppercase font-black tracking-wider mb-1 ${isOnlineDelivery ? "text-blue-600" : "text-green-600"}`}>
-                  Reference No.
-                </p>
-                <p className={`text-lg font-sans font-bold ${isOnlineDelivery ? "text-blue-900" : "text-green-900"}`}>
-                  {certificate.reference_number}
-                </p>
-              </div>
-              <div>
-                <p className={`text-xs uppercase font-black tracking-wider mb-1 ${isOnlineDelivery ? "text-blue-600" : "text-green-600"}`}>
-                  Certificate Type
-                </p>
-                <p className={`text-sm font-bold ${isOnlineDelivery ? "text-blue-800" : "text-green-800"}`}>
-                  {getTypeLabel(certificate.certificate_type)}
-                </p>
-              </div>
-              <div className={`col-span-2 pt-3 border-t ${isOnlineDelivery ? "border-blue-200" : "border-green-200"}`}>
-                <p className={`text-xs uppercase font-black tracking-wider mb-1 ${isOnlineDelivery ? "text-blue-600" : "text-green-600"}`}>
-                  Registered Applicant
-                </p>
-                <p className={`text-2xl font-black uppercase tracking-tight ${isOnlineDelivery ? "text-blue-900" : "text-green-900"}`}>
-                  {certificate.full_name || certificate.applicant_name}
-                </p>
-              </div>
-              {isOnlineDelivery && recipientEmail && (
-                <div className="col-span-2 pt-3 border-t border-blue-200">
-                  <p className="text-xs text-blue-600 uppercase font-black tracking-wider mb-1">
-                    Email Address
-                  </p>
-                  <p className="text-sm font-bold text-blue-900 font-sans normal-case">
-                    {recipientEmail}
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Delivery Mode Toggle */}
-          <div className="space-y-2">
-            <label className="block text-sm font-bold text-gray-700 uppercase tracking-wide">
-              Delivery Method
-            </label>
-            <div className="grid grid-cols-2 gap-3">
+            <div className={`px-5 py-3 flex items-center justify-between shrink-0 ${isOnlineDelivery ? "bg-gradient-to-r from-blue-600 to-blue-700" : "bg-gradient-to-r from-green-600 to-green-700"}`}>
+              <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2.5">
+                {isOnlineDelivery ? <Mail className="w-5 h-5" /> : <CheckCircle className="w-5 h-5" />}
+                {isOnlineDelivery ? "Send Certificate via Email" : "Confirm Certificate Pickup"}
+              </h3>
               <button
-                type="button"
-                onClick={() => setDeliveryMode("pickup")}
-                className={`p-3 rounded-xl border-2 text-left transition-all ${deliveryMode === "pickup" ? "border-green-500 bg-green-50" : "border-gray-200 bg-white hover:border-gray-300"}`}
+                onClick={handleSmoothPickupClose}
+                className="text-white/80 hover:text-white transition-colors p-1 rounded-lg hover:bg-white/10"
               >
-                <div className="flex items-center gap-2 mb-1">
-                  <MapPin className={`w-4 h-4 ${deliveryMode === "pickup" ? "text-green-600" : "text-gray-400"}`} />
-                  <p className={`text-sm font-bold ${deliveryMode === "pickup" ? "text-green-700" : "text-gray-700"}`}>Pickup at Barangay</p>
-                </div>
-                <p className="text-xs text-gray-500">Claim in person with valid ID</p>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDeliveryMode("email")}
-                className={`p-3 rounded-xl border-2 text-left transition-all ${deliveryMode === "email" ? "border-blue-500 bg-blue-50" : "border-gray-200 bg-white hover:border-gray-300"}`}
-              >
-                <div className="flex items-center gap-2 mb-1">
-                  <Mail className={`w-4 h-4 ${deliveryMode === "email" ? "text-blue-600" : "text-gray-400"}`} />
-                  <p className={`text-sm font-bold ${deliveryMode === "email" ? "text-blue-700" : "text-gray-700"}`}>Send via Email</p>
-                </div>
-                <p className="text-xs text-gray-500">PDF sent to applicant's email</p>
+                <X className="w-5 h-5" />
               </button>
             </div>
-          </div>
 
-          {deliveryMode === "pickup" ? (
-            <div className="space-y-2">
-              <label className="block text-sm font-bold text-gray-700 uppercase tracking-wide">
-                Name of Person Picking Up *
-              </label>
-              <div className="relative">
-                <User className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <input
-                  type="text"
-                  value={pickupName}
-                  onChange={(e) => setPickupName(e.target.value)}
-                  placeholder="Enter receiver's full name"
-                  className="w-full pl-10 pr-4 py-3.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-green-500 focus:border-green-500 transition-all outline-none font-bold text-base"
-                  autoFocus
-                  onKeyPress={(e) =>
-                    e.key === "Enter" && pickupName.trim() && handleConfirm()
-                  }
-                />
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              <div className={`rounded-2xl p-5 border ${isOnlineDelivery ? "bg-blue-50 border-blue-100" : "bg-green-50 border-green-100"}`}>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <p className={`text-xs uppercase font-black tracking-wider mb-1 ${isOnlineDelivery ? "text-blue-600" : "text-green-600"}`}>
+                      Reference No.
+                    </p>
+                    <p className={`text-lg font-sans font-bold ${isOnlineDelivery ? "text-blue-900" : "text-green-900"}`}>
+                      {certificate.reference_number}
+                    </p>
+                  </div>
+                  <div>
+                    <p className={`text-xs uppercase font-black tracking-wider mb-1 ${isOnlineDelivery ? "text-blue-600" : "text-green-600"}`}>
+                      Certificate Type
+                    </p>
+                    <p className={`text-sm font-bold ${isOnlineDelivery ? "text-blue-800" : "text-green-800"}`}>
+                      {getTypeLabel(certificate.certificate_type)}
+                    </p>
+                  </div>
+                  <div className={`col-span-2 pt-3 border-t ${isOnlineDelivery ? "border-blue-200" : "border-green-200"}`}>
+                    <p className={`text-xs uppercase font-black tracking-wider mb-1 ${isOnlineDelivery ? "text-blue-600" : "text-green-600"}`}>
+                      Registered Applicant
+                    </p>
+                    <p className={`text-2xl font-black uppercase tracking-tight ${isOnlineDelivery ? "text-blue-900" : "text-green-900"}`}>
+                      {certificate.full_name || certificate.applicant_name}
+                    </p>
+                  </div>
+                  {isOnlineDelivery && recipientEmail && (
+                    <div className="col-span-2 pt-3 border-t border-blue-200">
+                      <p className="text-xs text-blue-600 uppercase font-black tracking-wider mb-1">
+                        Email Address
+                      </p>
+                      <p className="text-sm font-bold text-blue-900 font-sans normal-case">
+                        {recipientEmail}
+                      </p>
+                    </div>
+                  )}
+                </div>
               </div>
-              <p className="text-xs text-gray-500 italic">
-                Please verify the ID of the person picking up the certificate.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {recipientEmail ? (
-                <div className="p-4 bg-blue-50 rounded-xl border border-blue-100">
-                  <p className="text-xs text-blue-700 font-bold uppercase tracking-wide mb-1">
-                    The certificate notification will be sent to:
-                  </p>
-                  <p className="text-sm font-bold text-blue-900 font-sans normal-case">
-                    {recipientEmail}
+
+              {/* Delivery Mode Toggle */}
+              <div className="space-y-2">
+                <label className="block text-sm font-bold text-gray-700 uppercase tracking-wide">
+                  Delivery Method
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryMode("pickup")}
+                    className={`p-3 rounded-xl border-2 text-left transition-all ${deliveryMode === "pickup" ? "border-green-500 bg-green-50" : "border-gray-200 bg-white hover:border-gray-300"}`}
+                  >
+                    <div className="flex items-center gap-2 mb-1">
+                      <MapPin className={`w-4 h-4 ${deliveryMode === "pickup" ? "text-green-600" : "text-gray-400"}`} />
+                      <p className={`text-sm font-bold ${deliveryMode === "pickup" ? "text-green-700" : "text-gray-700"}`}>Pickup at Barangay</p>
+                    </div>
+                    <p className="text-xs text-gray-500">Claim in person with valid ID</p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryMode("email")}
+                    className={`p-3 rounded-xl border-2 text-left transition-all ${deliveryMode === "email" ? "border-blue-500 bg-blue-50" : "border-gray-200 bg-white hover:border-gray-300"}`}
+                  >
+                    <div className="flex items-center gap-2 mb-1">
+                      <Mail className={`w-4 h-4 ${deliveryMode === "email" ? "text-blue-600" : "text-gray-400"}`} />
+                      <p className={`text-sm font-bold ${deliveryMode === "email" ? "text-blue-700" : "text-gray-700"}`}>Send via Email</p>
+                    </div>
+                    <p className="text-xs text-gray-500">PDF sent to applicant's email</p>
+                  </button>
+                </div>
+              </div>
+
+              {deliveryMode === "pickup" ? (
+                <div className="space-y-2">
+                  <label className="block text-sm font-bold text-gray-700 uppercase tracking-wide">
+                    Name of Person Picking Up *
+                  </label>
+                  <div className="relative">
+                    <User className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+                    <input
+                      type="text"
+                      value={pickupName}
+                      onChange={(e) => setPickupName(e.target.value)}
+                      placeholder="Enter receiver's full name"
+                      className="w-full pl-10 pr-4 py-3.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-green-500 focus:border-green-500 transition-all outline-none font-bold text-base"
+                      autoFocus
+                      onKeyPress={(e) =>
+                        e.key === "Enter" && pickupName.trim() && handleConfirm()
+                      }
+                    />
+                  </div>
+                  <p className="text-xs text-gray-500 italic">
+                    Please verify the ID of the person picking up the certificate.
                   </p>
                 </div>
               ) : (
-                <div className="p-4 bg-amber-50 rounded-xl border border-amber-100">
-                  <p className="text-xs text-amber-700 font-bold">
-                    No email address on file. Please switch to pickup mode or update the requestor's email.
-                  </p>
+                <div className="space-y-2">
+                  {recipientEmail ? (
+                    <div className="p-4 bg-blue-50 rounded-xl border border-blue-100">
+                      <p className="text-xs text-blue-700 font-bold uppercase tracking-wide mb-1">
+                        The certificate notification will be sent to:
+                      </p>
+                      <p className="text-sm font-bold text-blue-900 font-sans normal-case">
+                        {recipientEmail}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="p-4 bg-amber-50 rounded-xl border border-amber-100">
+                      <p className="text-xs text-amber-700 font-bold">
+                        No email address on file. Please switch to pickup mode or update the requestor's email.
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
-          )}
-        </div>
 
-        <div className="px-5 py-3 border-t border-gray-100 bg-white flex gap-2.5 shrink-0">
-          <button
-            onClick={handleSmoothPickupClose}
-            className="flex-1 px-4 py-2.5 border border-gray-300 text-gray-700 rounded-lg font-semibold text-xs hover:bg-gray-50 transition-colors"
-            disabled={confirming}
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleConfirm}
-            disabled={confirming || (deliveryMode === "pickup" ? !pickupName.trim() : !recipientEmail)}
-            className={`flex-[2] px-4 py-2.5 text-white rounded-lg font-bold text-xs active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-sm transition-all ${deliveryMode === "email" ? "bg-blue-600 hover:bg-blue-700" : "bg-green-600 hover:bg-green-700"}`}
-          >
-            {confirming ? (
-              <>
-                <RefreshCw className="w-4 h-4 animate-spin" />
-                Processing...
-              </>
-            ) : deliveryMode === "email" ? (
-              <>
-                <Mail className="w-4 h-4" />
-                Send to Email
-              </>
-            ) : (
-              <>
-                <CheckCircle className="w-4 h-4" />
-                Confirm Pickup
-              </>
-            )}
-          </button>
+            <div className="px-5 py-3 border-t border-gray-100 bg-white flex gap-2.5 shrink-0">
+              <button
+                onClick={handleSmoothPickupClose}
+                className="flex-1 px-4 py-2.5 border border-gray-300 text-gray-700 rounded-lg font-semibold text-xs hover:bg-gray-50 transition-colors"
+                disabled={confirming}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirm}
+                disabled={confirming || (deliveryMode === "pickup" ? !pickupName.trim() : !recipientEmail)}
+                className={`flex-[2] px-4 py-2.5 text-white rounded-lg font-bold text-xs active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-sm transition-all ${deliveryMode === "email" ? "bg-blue-600 hover:bg-blue-700" : "bg-green-600 hover:bg-green-700"}`}
+              >
+                {confirming ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    Processing...
+                  </>
+                ) : deliveryMode === "email" ? (
+                  <>
+                    <Mail className="w-4 h-4" />
+                    Send to Email
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle className="w-4 h-4" />
+                    Confirm Pickup
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
-    </div>
-  );
+        );
 }
 
-// OR Generation Modal Component
-function ORGenerationModal({ request, onClose, onSuccess }) {
+        // OR Generation Modal Component
+        function ORGenerationModal({request, onClose, onSuccess}) {
   const [amount, setAmount] = useState(100);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [showORPreview, setShowORPreview] = useState(false);
-  const [orContent, setORContent] = useState("");
-  const [orNumber, setORNumber] = useState("");
+        const [isGenerating, setIsGenerating] = useState(false);
+        const [showORPreview, setShowORPreview] = useState(false);
+        const [orContent, setORContent] = useState("");
+        const [orNumber, setORNumber] = useState("");
 
   const handleGenerateOR = async () => {
-    setIsGenerating(true);
-    try {
+          setIsGenerating(true);
+        try {
       const token = getAuthToken();
-      const response = await fetch(
+        const response = await fetch(
         `${API_URL}/official-receipts/generate/${request.id}`,
         {
           method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
           },
-          body: JSON.stringify({ amount }),
+        body: JSON.stringify({amount}),
         },
-      );
-
-      const data = await response.json();
-
-      if (data.success) {
-        toast.success(
-          `Official Receipt ${data.orNumber} generated successfully!`,
         );
+
+        const data = await response.json();
+
+        if (data.success) {
+          toast.success(
+            `Official Receipt ${data.orNumber} generated successfully!`,
+          );
         setORNumber(data.orNumber);
 
         // Fetch the OR content to display in modal
@@ -13239,337 +13396,337 @@ function ORGenerationModal({ request, onClose, onSuccess }) {
             "Fetching OR content from:",
             `${API_URL}/official-receipts/files/${data.filePath}`,
           );
-          const orResponse = await fetch(
-            `${API_URL}/official-receipts/files/${data.filePath}`,
-          );
-          console.log("OR fetch response status:", orResponse.status);
+        const orResponse = await fetch(
+        `${API_URL}/official-receipts/files/${data.filePath}`,
+        );
+        console.log("OR fetch response status:", orResponse.status);
 
-          if (orResponse.ok) {
+        if (orResponse.ok) {
             const content = await orResponse.text();
-            console.log("OR content length:", content.length);
-            setORContent(content);
-            setShowORPreview(true);
-            console.log("OR preview modal should now be visible");
+        console.log("OR content length:", content.length);
+        setORContent(content);
+        setShowORPreview(true);
+        console.log("OR preview modal should now be visible");
           } else {
-            console.error(
-              "Failed to fetch OR content, status:",
-              orResponse.status,
-            );
-            toast.error("OR generated but failed to display preview");
-            onSuccess(); // Call onSuccess if preview fails
+          console.error(
+            "Failed to fetch OR content, status:",
+            orResponse.status,
+          );
+        toast.error("OR generated but failed to display preview");
+        onSuccess(); // Call onSuccess if preview fails
           }
         } else {
           console.error("No filePath in OR response:", data);
-          toast.error("OR generated but no file path provided");
-          onSuccess(); // Call onSuccess if no filePath
+        toast.error("OR generated but no file path provided");
+        onSuccess(); // Call onSuccess if no filePath
         }
         // Don't call onSuccess() here - it will be called when OR preview is closed
       } else {
-        toast.error(data.message || "Failed to generate Official Receipt");
+          toast.error(data.message || "Failed to generate Official Receipt");
       }
     } catch (error) {
-      console.error("Error generating OR:", error);
-      toast.error("Failed to generate Official Receipt");
+          console.error("Error generating OR:", error);
+        toast.error("Failed to generate Official Receipt");
     } finally {
-      setIsGenerating(false);
+          setIsGenerating(false);
     }
   };
 
   const handlePrintOR = () => {
     const printWindow = window.open("", "_blank");
-    printWindow.document.write(orContent);
-    printWindow.document.close();
-    printWindow.print();
+        printWindow.document.write(orContent);
+        printWindow.document.close();
+        printWindow.print();
   };
 
   const handleDownloadOR = () => {
-    const blob = new Blob([orContent], { type: "text/html" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `OR_${orNumber}.html`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    const blob = new Blob([orContent], {type: "text/html" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `OR_${orNumber}.html`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
   };
 
   const handleCloseORPreview = async () => {
     const statusKey = String(request.status || "").toLowerCase();
-    const atTreasury = statusKey === "treasury";
-    const atFinance = statusKey === "verifying";
-    if (!atTreasury && !atFinance) {
-      setShowORPreview(false);
-      onSuccess();
-      return;
+        const atTreasury = statusKey === "treasury";
+        const atFinance = statusKey === "verifying";
+        if (!atTreasury && !atFinance) {
+          setShowORPreview(false);
+        onSuccess();
+        return;
     }
 
-    if (atFinance) {
-      setShowORPreview(false);
-      onSuccess();
-      return;
+        if (atFinance) {
+          setShowORPreview(false);
+        onSuccess();
+        return;
     }
 
-    try {
+        try {
       const token = getAuthToken();
-      const response = await fetch(
+        const response = await fetch(
         `${API_URL}/official-receipts/forward/${request.id}`,
         {
           method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
           },
         },
-      );
+        );
 
-      const data = await response.json();
-      if (data.success) {
-        toast.success("Request forwarded to Releasing Team successfully");
+        const data = await response.json();
+        if (data.success) {
+          toast.success("Request forwarded to Releasing Team successfully");
         setShowORPreview(false);
         onSuccess();
         onClose();
       } else {
-        toast.error(data.message || "Failed to forward request");
+          toast.error(data.message || "Failed to forward request");
       }
     } catch (error) {
-      console.error("Error forwarding request:", error);
-      toast.error("Failed to forward request");
+          console.error("Error forwarding request:", error);
+        toast.error("Failed to forward request");
     }
   };
 
-  if (showORPreview) {
+        if (showORPreview) {
     return (
-      <Modal
-        isOpen={true}
-        onClose={handleCloseORPreview}
-        title=""
-        maxWidth="max-w-[700px]"
-        presentation="side-slide"
-        zIndexClass="z-[60]"
-      >
-        <div className="p-4 md:p-5">
-          <div className="mb-4 flex flex-col sm:flex-row justify-between items-center bg-green-50 p-3 md:p-4 rounded-xl border border-green-200 gap-3">
-            <div className="flex-1">
-              <h3 className="text-base sm:text-lg font-black text-green-800 uppercase tracking-tight flex items-center gap-2">
-                <CheckCircle className="w-5 h-5 text-green-600" />
-                OR Generated
-              </h3>
-              <p className="text-green-700 text-xs font-medium mt-0.5 ml-7 hidden sm:block">
-                Please verify before forwarding to the Releasing Team.
-              </p>
+        <Modal
+          isOpen={true}
+          onClose={handleCloseORPreview}
+          title=""
+          maxWidth="max-w-[700px]"
+          presentation="side-slide"
+          zIndexClass="z-[60]"
+        >
+          <div className="p-4 md:p-5">
+            <div className="mb-4 flex flex-col sm:flex-row justify-between items-center bg-green-50 p-3 md:p-4 rounded-xl border border-green-200 gap-3">
+              <div className="flex-1">
+                <h3 className="text-base sm:text-lg font-black text-green-800 uppercase tracking-tight flex items-center gap-2">
+                  <CheckCircle className="w-5 h-5 text-green-600" />
+                  OR Generated
+                </h3>
+                <p className="text-green-700 text-xs font-medium mt-0.5 ml-7 hidden sm:block">
+                  Please verify before forwarding to the Releasing Team.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handlePrintOR}
+                  className="px-3 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center gap-1.5 text-xs font-bold"
+                  title="Print OR"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span className="hidden sm:inline">Print</span>
+                </button>
+                <button
+                  onClick={handleDownloadOR}
+                  className="px-3 py-1.5 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors flex items-center justify-center gap-1.5 text-xs font-bold"
+                  title="Download OR"
+                >
+                  <Download className="w-4 h-4" />
+                  <span className="hidden sm:inline">Save</span>
+                </button>
+                <button
+                  onClick={handleCloseORPreview}
+                  className="px-4 py-1.5 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center gap-1.5 text-xs font-black tracking-wide ml-1 shrink-0"
+                >
+                  Forward <span className="hidden sm:inline">Request</span> &rarr;
+                </button>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handlePrintOR}
-                className="px-3 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center gap-1.5 text-xs font-bold"
-                title="Print OR"
-              >
-                <Printer className="w-4 h-4" />
-                <span className="hidden sm:inline">Print</span>
-              </button>
-              <button
-                onClick={handleDownloadOR}
-                className="px-3 py-1.5 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors flex items-center justify-center gap-1.5 text-xs font-bold"
-                title="Download OR"
-              >
-                <Download className="w-4 h-4" />
-                <span className="hidden sm:inline">Save</span>
-              </button>
-              <button
-                onClick={handleCloseORPreview}
-                className="px-4 py-1.5 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center gap-1.5 text-xs font-black tracking-wide ml-1 shrink-0"
-              >
-                Forward <span className="hidden sm:inline">Request</span> &rarr;
-              </button>
-            </div>
-          </div>
 
-          <div className="border border-gray-300 rounded-xl overflow-hidden h-[45vh] min-h-[350px] bg-gray-100 relative">
-            <iframe
-              title="Official Receipt Preview"
-              srcDoc={orContent}
-              className="w-full h-full border-0 bg-white"
-            />
+            <div className="border border-gray-300 rounded-xl overflow-hidden h-[45vh] min-h-[350px] bg-gray-100 relative">
+              <iframe
+                title="Official Receipt Preview"
+                srcDoc={orContent}
+                className="w-full h-full border-0 bg-white"
+              />
+            </div>
           </div>
-        </div>
-      </Modal>
-    );
+        </Modal>
+        );
   }
 
-  return (
-    <Modal
-      isOpen={true}
-      onClose={onClose}
-      title="Generate Official Receipt"
-      maxWidth="max-w-2xl"
-      presentation="side-slide"
-      zIndexClass="z-[60]"
-    >
-      <div className="p-6">
-        <div className="bg-green-50 border border-green-200 rounded-2xl p-6 mb-6">
-          <div className="flex items-start gap-4">
-            <div className="bg-green-100 p-3 rounded-xl text-green-600">
-              <CheckCircle className="w-6 h-6" />
-            </div>
-            <div>
-              <h3 className="text-lg font-bold text-green-800 mb-2">
-                Payment Confirmation
-              </h3>
-              <p className="text-green-700 mb-4">
-                Generate an Official Receipt for the business permit processing
-                fee. You can review the OR before forwarding the request to the
-                Releasing Team.
-              </p>
+        return (
+        <Modal
+          isOpen={true}
+          onClose={onClose}
+          title="Generate Official Receipt"
+          maxWidth="max-w-2xl"
+          presentation="side-slide"
+          zIndexClass="z-[60]"
+        >
+          <div className="p-6">
+            <div className="bg-green-50 border border-green-200 rounded-2xl p-6 mb-6">
+              <div className="flex items-start gap-4">
+                <div className="bg-green-100 p-3 rounded-xl text-green-600">
+                  <CheckCircle className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-green-800 mb-2">
+                    Payment Confirmation
+                  </h3>
+                  <p className="text-green-700 mb-4">
+                    Generate an Official Receipt for the business permit processing
+                    fee. You can review the OR before forwarding the request to the
+                    Releasing Team.
+                  </p>
 
-              <div className="bg-white rounded-lg p-4 border border-green-200">
-                <h4 className="font-bold text-gray-800 mb-2">
-                  Request Details:
-                </h4>
-                <div className="grid grid-cols-2 gap-4 text-sm">
-                  <div>
-                    <span className="text-gray-600">Reference:</span>
-                    <span className="font-medium ml-2">
-                      {request.reference_number}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-gray-600">Applicant:</span>
-                    <span className="font-medium ml-2">
-                      {request.full_name || request.applicant_name}
-                    </span>
-                  </div>
-                  <div className="col-span-2">
-                    <span className="text-gray-600">Business:</span>
-                    <span className="font-medium ml-2">
-                      {(() => {
-                        try {
-                          const details =
-                            typeof request.details === "string"
-                              ? JSON.parse(request.details)
-                              : request.details;
-                          return details?.businessName || "N/A";
-                        } catch (e) {
-                          return "N/A";
-                        }
-                      })()}
-                    </span>
+                  <div className="bg-white rounded-lg p-4 border border-green-200">
+                    <h4 className="font-bold text-gray-800 mb-2">
+                      Request Details:
+                    </h4>
+                    <div className="grid grid-cols-2 gap-4 text-sm">
+                      <div>
+                        <span className="text-gray-600">Reference:</span>
+                        <span className="font-medium ml-2">
+                          {request.reference_number}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-gray-600">Applicant:</span>
+                        <span className="font-medium ml-2">
+                          {request.full_name || request.applicant_name}
+                        </span>
+                      </div>
+                      <div className="col-span-2">
+                        <span className="text-gray-600">Business:</span>
+                        <span className="font-medium ml-2">
+                          {(() => {
+                            try {
+                              const details =
+                                typeof request.details === "string"
+                                  ? JSON.parse(request.details)
+                                  : request.details;
+                              return details?.businessName || "N/A";
+                            } catch (e) {
+                              return "N/A";
+                            }
+                          })()}
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
-          </div>
-        </div>
 
-        <div className="mb-6">
-          <label className="block text-sm font-medium text-gray-700 mb-2">
-            Processing Fee Amount
-          </label>
-          <div className="relative">
-            <span className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-500">
-              ₱
-            </span>
-            <input
-              type="number"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-              min="0"
-              step="0.01"
-            />
-          </div>
-          <p className="text-xs text-gray-500 mt-1">
-            Standard business permit processing fee is ₱100.00
-          </p>
-        </div>
+            <div className="mb-6">
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Processing Fee Amount
+              </label>
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-500">
+                  ₱
+                </span>
+                <input
+                  type="number"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                  min="0"
+                  step="0.01"
+                />
+              </div>
+              <p className="text-xs text-gray-500 mt-1">
+                Standard business permit processing fee is ₱100.00
+              </p>
+            </div>
 
-        <div className="flex gap-3 justify-end pt-4 mt-2 border-t border-blue-50">
-          <button
-            onClick={onClose}
-            disabled={isGenerating}
-            className="px-6 py-3 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors disabled:opacity-50"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleGenerateOR}
-            disabled={isGenerating || amount <= 0}
-            className="px-8 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50 flex items-center gap-2"
-          >
-            {isGenerating ? (
-              <>
-                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                Generating OR...
-              </>
-            ) : (
-              <>
-                <CheckCircle className="w-4 h-4" />
-                Generate OR
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-    </Modal>
-  );
+            <div className="flex gap-3 justify-end pt-4 mt-2 border-t border-blue-50">
+              <button
+                onClick={onClose}
+                disabled={isGenerating}
+                className="px-6 py-3 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleGenerateOR}
+                disabled={isGenerating || amount <= 0}
+                className="px-8 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50 flex items-center gap-2"
+              >
+                {isGenerating ? (
+                  <>
+                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    Generating OR...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle className="w-4 h-4" />
+                    Generate OR
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </Modal>
+        );
 }
 
-// OR Preview / assignment during Business Permit Preparation
-function ORPreviewSection({
-  request,
-  variant = "preparation",
-  refreshKey = 0,
-  onORChange,
-  onOrAssigned,
+        // OR Preview / assignment during Business Permit Preparation
+        function ORPreviewSection({
+          request,
+          variant = "preparation",
+          refreshKey = 0,
+          onORChange,
+          onOrAssigned,
 }) {
   const isFinanceVariant = variant === "finance";
-  const [orData, setORData] = useState(null);
-  const [orContent, setORContent] = useState("");
-  const [loading, setLoading] = useState(true);
-  const reportedHasOrRef = useRef(null);
-  const [orNumberInput, setOrNumberInput] = useState("");
-  const [amountInput, setAmountInput] = useState(isFinanceVariant ? "100" : "");
-  const [bcControlInput, setBcControlInput] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [isEditingOR, setIsEditingOR] = useState(false);
-  const [showFullOR, setShowFullOR] = useState(false);
+        const [orData, setORData] = useState(null);
+        const [orContent, setORContent] = useState("");
+        const [loading, setLoading] = useState(true);
+        const reportedHasOrRef = useRef(null);
+        const [orNumberInput, setOrNumberInput] = useState("");
+        const [amountInput, setAmountInput] = useState(isFinanceVariant ? "100" : "");
+        const [bcControlInput, setBcControlInput] = useState("");
+        const [saving, setSaving] = useState(false);
+        const [isEditingOR, setIsEditingOR] = useState(false);
+        const [showFullOR, setShowFullOR] = useState(false);
 
   const loadOrContent = async (record) => {
     if (!record) {
-      setORContent("");
-      return;
+          setORContent("");
+        return;
     }
-    if (record.html_content) {
-      setORContent(record.html_content);
-      return;
+        if (record.html_content) {
+          setORContent(record.html_content);
+        return;
     }
-    const fileRef = record.file_path || `OR_${record.or_number}.html`;
-    try {
+        const fileRef = record.file_path || `OR_${record.or_number}.html`;
+        try {
       const orResponse = await fetch(
         `${API_URL}/official-receipts/files/${encodeURIComponent(fileRef)}`,
-      );
-      if (orResponse.ok) {
-        setORContent(await orResponse.text());
+        );
+        if (orResponse.ok) {
+          setORContent(await orResponse.text());
       } else {
-        setORContent("");
+          setORContent("");
       }
     } catch {
-      setORContent("");
+          setORContent("");
     }
   };
 
   useEffect(() => {
-    let cancelled = false;
+          let cancelled = false;
     const fetchORData = async () => {
       try {
-        setLoading((prev) => (orData ? prev : true));
+          setLoading((prev) => (orData ? prev : true));
         const token = getAuthToken();
         const response = await fetch(
-          `${API_URL}/official-receipts/request/${request.id}`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-              "x-tenant-id": request?.tenant_id || "ibaoeste",
+        `${API_URL}/official-receipts/request/${request.id}`,
+        {
+          headers: {
+          Authorization: `Bearer ${token}`,
+        "x-tenant-id": request?.tenant_id || "ibaoeste",
             },
           },
         );
@@ -13580,102 +13737,102 @@ function ORPreviewSection({
         const hasOr = Boolean(data.success && data.data);
         if (reportedHasOrRef.current !== hasOr) {
           reportedHasOrRef.current = hasOr;
-          onORChange?.(hasOr);
+        onORChange?.(hasOr);
         }
 
         if (hasOr) {
           setORData(data.data);
-          await loadOrContent(data.data);
+        await loadOrContent(data.data);
         } else {
           setORData(null);
-          setORContent("");
+        setORContent("");
         }
       } catch (err) {
-        console.error("Error fetching OR data:", err);
+          console.error("Error fetching OR data:", err);
         if (cancelled) return;
         setORData(null);
         setORContent("");
         if (reportedHasOrRef.current !== false) {
           reportedHasOrRef.current = false;
-          onORChange?.(false);
+        onORChange?.(false);
         }
       } finally {
         if (!cancelled) setLoading(false);
       }
     };
 
-    fetchORData();
+        fetchORData();
     return () => {
-      cancelled = true;
+          cancelled = true;
     };
   }, [request.id, refreshKey]);
 
   const handleAssignOr = async () => {
-    setSaving(true);
-    try {
+          setSaving(true);
+        try {
       const token = getAuthToken();
-      const trimmedOr = orNumberInput.trim();
-      const trimmedAmount = String(amountInput ?? "").trim();
-      const trimmedCtrl = bcControlInput.trim();
-      const isClearingAll =
+        const trimmedOr = orNumberInput.trim();
+        const trimmedAmount = String(amountInput ?? "").trim();
+        const trimmedCtrl = bcControlInput.trim();
+        const isClearingAll =
         (isEditingOR || Boolean(orData)) &&
         !trimmedOr &&
         !trimmedAmount &&
         !trimmedCtrl;
 
-      if (!trimmedOr && !isClearingAll) {
-        toast.error(
-          isEditingOR || orData
-            ? "Clear all fields (OR, Amount, BC Control No.) to remove the OR, or enter an OR number."
-            : "Enter the Official Receipt (OR) number.",
-        );
+        if (!trimmedOr && !isClearingAll) {
+          toast.error(
+            isEditingOR || orData
+              ? "Clear all fields (OR, Amount, BC Control No.) to remove the OR, or enter an OR number."
+              : "Enter the Official Receipt (OR) number.",
+          );
         setSaving(false);
         return;
       }
 
-      const body = isClearingAll
-        ? { clear: true }
+        const body = isClearingAll
+        ? {clear: true }
         : {
-            or_number: trimmedOr,
-            amount:
-              trimmedAmount !== "" && !Number.isNaN(Number(trimmedAmount))
-                ? Number(trimmedAmount)
-                : undefined,
-            control_number: trimmedCtrl || undefined,
+          or_number: trimmedOr,
+        amount:
+        trimmedAmount !== "" && !Number.isNaN(Number(trimmedAmount))
+        ? Number(trimmedAmount)
+        : undefined,
+        control_number: trimmedCtrl || undefined,
           };
 
-      const response = await fetch(
+        const response = await fetch(
         `${API_URL}/official-receipts/generate/${request.id}`,
         {
           method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-            "x-tenant-id": request?.tenant_id || "ibaoeste",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        "x-tenant-id": request?.tenant_id || "ibaoeste",
           },
-          body: JSON.stringify(body),
+        body: JSON.stringify(body),
         },
-      );
-      const raw = await response.text();
-      let data;
-      try {
-        data = raw ? JSON.parse(raw) : {};
+        );
+        const raw = await response.text();
+        let data;
+        try {
+          data = raw ? JSON.parse(raw) : {};
       } catch {
-        console.error("[OR] Non-JSON response:", raw?.slice(0, 200));
+          console.error("[OR] Non-JSON response:", raw?.slice(0, 200));
         toast.error(
-          response.ok
-            ? "Invalid server response while assigning OR"
-            : `Failed to assign Official Receipt (${response.status})`,
+        response.ok
+        ? "Invalid server response while assigning OR"
+        : `Failed to assign Official Receipt (${response.status})`,
         );
         return;
       }
-      if (!response.ok || !data.success) {
-        toast.error(data.message || "Failed to assign Official Receipt");
+        if (!response.ok || !data.success) {
+          toast.error(data.message || "Failed to assign Official Receipt");
         return;
       }
 
-      if (data.cleared) {
-        setORData(null);
+        if (data.cleared) {
+          setORData(null);
         setORContent("");
         setOrNumberInput("");
         setAmountInput("");
@@ -13683,366 +13840,366 @@ function ORPreviewSection({
         setIsEditingOR(false);
         if (reportedHasOrRef.current !== false) {
           reportedHasOrRef.current = false;
-          onORChange?.(false);
+        onORChange?.(false);
         }
         toast.success("Official Receipt details cleared");
         return;
       }
 
-      toast.success(`OR ${data.orNumber} assigned successfully`);
+        toast.success(`OR ${data.orNumber} assigned successfully`);
 
-      const recordRes = await fetch(
+        const recordRes = await fetch(
         `${API_URL}/official-receipts/request/${request.id}`,
         {
           headers: {
-            Authorization: `Bearer ${token}`,
-            "x-tenant-id": request?.tenant_id || "ibaoeste",
+          Authorization: `Bearer ${token}`,
+        "x-tenant-id": request?.tenant_id || "ibaoeste",
           },
         },
-      );
-      const recordPayload = await recordRes.json();
-      if (recordPayload.success && recordPayload.data) {
-        setORData(recordPayload.data);
+        );
+        const recordPayload = await recordRes.json();
+        if (recordPayload.success && recordPayload.data) {
+          setORData(recordPayload.data);
         await loadOrContent(recordPayload.data);
         if (reportedHasOrRef.current !== true) {
           reportedHasOrRef.current = true;
-          onORChange?.(true);
+        onORChange?.(true);
         }
         setIsEditingOR(false);
         onOrAssigned?.();
       }
     } catch (err) {
-      console.error("Error assigning OR:", err);
-      toast.error("Failed to assign Official Receipt");
+          console.error("Error assigning OR:", err);
+        toast.error("Failed to assign Official Receipt");
     } finally {
-      setSaving(false);
+          setSaving(false);
     }
   };
 
   const handlePrintOR = () => {
     if (orContent) {
       const printWindow = window.open("", "_blank");
-      printWindow.document.write(orContent);
-      printWindow.document.close();
-      printWindow.print();
+        printWindow.document.write(orContent);
+        printWindow.document.close();
+        printWindow.print();
     } else {
-      toast.error("OR file not available for printing");
+          toast.error("OR file not available for printing");
     }
   };
 
   const handleDownloadOR = () => {
     if (orContent && orData) {
-      const blob = new Blob([orContent], { type: "text/html" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `OR_${orData.or_number}.html`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      const blob = new Blob([orContent], {type: "text/html" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `OR_${orData.or_number}.html`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
     } else {
-      toast.error("OR file not available for download");
+          toast.error("OR file not available for download");
     }
   };
 
-  if (loading) {
+        if (loading) {
     return (
-      <div className="bg-blue-50 border border-blue-200 rounded-xl p-6 mb-6">
-        <div className="flex items-center gap-3">
-          <div className="w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-          <span className="text-blue-800 font-medium">
-            Loading Official Receipt...
-          </span>
+        <div className="bg-blue-50 border border-blue-200 rounded-xl p-6 mb-6">
+          <div className="flex items-center gap-3">
+            <div className="w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+            <span className="text-blue-800 font-medium">
+              Loading Official Receipt...
+            </span>
+          </div>
         </div>
-      </div>
-    );
+        );
   }
 
-  if (!loading && (!orData || isEditingOR)) {
+        if (!loading && (!orData || isEditingOR)) {
     const shell = isFinanceVariant
-      ? "bg-slate-50 border border-slate-200"
-      : "bg-amber-50 border border-amber-200";
-    const iconWrap = isFinanceVariant
-      ? "bg-teal-100 text-teal-700"
-      : "bg-amber-100 text-amber-700";
-    const titleClr = isFinanceVariant ? "text-slate-900" : "text-amber-900";
-    const bodyClr = isFinanceVariant ? "text-slate-600" : "text-amber-800";
-    const labelClr = isFinanceVariant
-      ? "text-slate-700"
-      : "text-amber-900";
-    const inputBorder = isFinanceVariant
-      ? "border-slate-200 focus:border-teal-500"
-      : "border-amber-200";
-    const assignBtn = isFinanceVariant
-      ? "bg-teal-600 hover:bg-teal-700"
-      : "bg-amber-600 hover:bg-amber-700";
+        ? "bg-slate-50 border border-slate-200"
+        : "bg-amber-50 border border-amber-200";
+        const iconWrap = isFinanceVariant
+        ? "bg-teal-100 text-teal-700"
+        : "bg-amber-100 text-amber-700";
+        const titleClr = isFinanceVariant ? "text-slate-900" : "text-amber-900";
+        const bodyClr = isFinanceVariant ? "text-slate-600" : "text-amber-800";
+        const labelClr = isFinanceVariant
+        ? "text-slate-700"
+        : "text-amber-900";
+        const inputBorder = isFinanceVariant
+        ? "border-slate-200 focus:border-teal-500"
+        : "border-amber-200";
+        const assignBtn = isFinanceVariant
+        ? "bg-teal-600 hover:bg-teal-700"
+        : "bg-amber-600 hover:bg-amber-700";
 
-    return (
-      <div className={`${shell} rounded-xl p-5 mb-4`}>
-        <div className="flex items-start gap-3 mb-4">
-          <div className={`p-2 rounded-lg ${iconWrap}`}>
-            <Receipt className="w-5 h-5" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <h4
-              className={`text-sm font-black uppercase tracking-wide ${titleClr}`}
-            >
-              {isFinanceVariant
-                ? "Finance Team — Official Receipt"
-                : "Official Receipt (OR)"}
-            </h4>
-            <p className={`text-xs mt-1 ${bodyClr}`}>
-              {isFinanceVariant
-                ? "Record payment from the treasurer's OR book, then forward to the Barangay Captain (Business Permit)."
-                : "Enter the OR number from the treasurer's receipt book before you set this request as ready."}
-            </p>
-            {isFinanceVariant && (
-              <p className="text-[11px] text-slate-500 mt-2 font-medium">
-                1. Assign OR → 2. Mark as Paid & Forward
+        return (
+        <div className={`${shell} rounded-xl p-5 mb-4`}>
+          <div className="flex items-start gap-3 mb-4">
+            <div className={`p-2 rounded-lg ${iconWrap}`}>
+              <Receipt className="w-5 h-5" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h4
+                className={`text-sm font-black uppercase tracking-wide ${titleClr}`}
+              >
+                {isFinanceVariant
+                  ? "Finance Team — Official Receipt"
+                  : "Official Receipt (OR)"}
+              </h4>
+              <p className={`text-xs mt-1 ${bodyClr}`}>
+                {isFinanceVariant
+                  ? "Record payment from the treasurer's OR book, then forward to the Barangay Captain (Business Permit)."
+                  : "Enter the OR number from the treasurer's receipt book before you set this request as ready."}
               </p>
-            )}
+              {isFinanceVariant && (
+                <p className="text-[11px] text-slate-500 mt-2 font-medium">
+                  1. Assign OR → 2. Mark as Paid & Forward
+                </p>
+              )}
+            </div>
           </div>
-        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
-          <div className="sm:col-span-1">
-            <label className={`text-[11px] font-bold uppercase ${labelClr}`}>
-              OR Number <span className="text-red-600">*</span>
-            </label>
-            <input
-              type="text"
-              value={orNumberInput}
-              onChange={(e) => setOrNumberInput(e.target.value)}
-              placeholder="e.g. 26-000007"
-              className={`mt-1 w-full rounded-lg border ${inputBorder} px-3 py-2 text-sm font-mono bg-white`}
-              autoCapitalize="characters"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+            <div className="sm:col-span-1">
+              <label className={`text-[11px] font-bold uppercase ${labelClr}`}>
+                OR Number <span className="text-red-600">*</span>
+              </label>
+              <input
+                type="text"
+                value={orNumberInput}
+                onChange={(e) => setOrNumberInput(e.target.value)}
+                placeholder="e.g. 26-000007"
+                className={`mt-1 w-full rounded-lg border ${inputBorder} px-3 py-2 text-sm font-mono bg-white`}
+                autoCapitalize="characters"
+              />
+            </div>
+            <div>
+              <label className={`text-[11px] font-bold uppercase ${labelClr}`}>
+                Amount (₱)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                value={amountInput}
+                onChange={(e) => setAmountInput(e.target.value)}
+                placeholder="e.g. 100.00"
+                className={`mt-1 w-full rounded-lg border ${inputBorder} px-3 py-2 text-sm bg-white`}
+              />
+            </div>
+            <div>
+              <label className={`text-[11px] font-bold uppercase ${labelClr}`}>
+                BC Control No.
+              </label>
+              <input
+                type="text"
+                value={bcControlInput}
+                onChange={(e) => setBcControlInput(e.target.value)}
+                placeholder="Control number"
+                className={`mt-1 w-full rounded-lg border ${inputBorder} px-3 py-2 text-sm font-mono bg-white`}
+              />
+            </div>
           </div>
-          <div>
-            <label className={`text-[11px] font-bold uppercase ${labelClr}`}>
-              Amount (₱)
-            </label>
-            <input
-              type="number"
-              min={0}
-              step="0.01"
-              value={amountInput}
-              onChange={(e) => setAmountInput(e.target.value)}
-              placeholder="e.g. 100.00"
-              className={`mt-1 w-full rounded-lg border ${inputBorder} px-3 py-2 text-sm bg-white`}
-            />
-          </div>
-          <div>
-            <label className={`text-[11px] font-bold uppercase ${labelClr}`}>
-              BC Control No.
-            </label>
-            <input
-              type="text"
-              value={bcControlInput}
-              onChange={(e) => setBcControlInput(e.target.value)}
-              placeholder="Control number"
-              className={`mt-1 w-full rounded-lg border ${inputBorder} px-3 py-2 text-sm font-mono bg-white`}
-            />
-          </div>
-        </div>
 
-        <div className="flex flex-col sm:flex-row sm:justify-end gap-2">
-          {isEditingOR && (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  setOrNumberInput("");
-                  setAmountInput("");
-                  setBcControlInput("");
-                }}
-                disabled={saving}
-                className="w-full sm:w-auto px-4 py-2.5 bg-white border border-rose-200 text-rose-600 rounded-lg text-xs font-bold hover:bg-rose-50 transition-colors disabled:opacity-50"
-              >
-                Clear Fields
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsEditingOR(false)}
-                disabled={saving}
-                className="w-full sm:w-auto px-4 py-2.5 bg-white border border-slate-200 text-slate-700 rounded-lg text-xs font-bold hover:bg-slate-100 transition-colors disabled:opacity-50"
-              >
-                Cancel
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={handleAssignOr}
-            disabled={saving || (!isEditingOR && !orNumberInput.trim())}
-            className={`w-full sm:w-auto sm:min-w-[11rem] px-5 py-2.5 ${assignBtn} text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50`}
-          >
-            {saving ? (
-              <RefreshCw className="w-4 h-4 animate-spin" />
-            ) : (
-              <Receipt className="w-4 h-4" />
+          <div className="flex flex-col sm:flex-row sm:justify-end gap-2">
+            {isEditingOR && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrNumberInput("");
+                    setAmountInput("");
+                    setBcControlInput("");
+                  }}
+                  disabled={saving}
+                  className="w-full sm:w-auto px-4 py-2.5 bg-white border border-rose-200 text-rose-600 rounded-lg text-xs font-bold hover:bg-rose-50 transition-colors disabled:opacity-50"
+                >
+                  Clear Fields
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingOR(false)}
+                  disabled={saving}
+                  className="w-full sm:w-auto px-4 py-2.5 bg-white border border-slate-200 text-slate-700 rounded-lg text-xs font-bold hover:bg-slate-100 transition-colors disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+              </>
             )}
-            {isEditingOR ? "Save OR Changes" : "Assign OR Number"}
-          </button>
+            <button
+              type="button"
+              onClick={handleAssignOr}
+              disabled={saving || (!isEditingOR && !orNumberInput.trim())}
+              className={`w-full sm:w-auto sm:min-w-[11rem] px-5 py-2.5 ${assignBtn} text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50`}
+            >
+              {saving ? (
+                <RefreshCw className="w-4 h-4 animate-spin" />
+              ) : (
+                <Receipt className="w-4 h-4" />
+              )}
+              {isEditingOR ? "Save OR Changes" : "Assign OR Number"}
+            </button>
+          </div>
         </div>
-      </div>
-    );
+        );
   }
 
-  if (!orData) {
+        if (!orData) {
     return null;
   }
 
-  const amountDisplay =
-    orData.amount != null && orData.amount !== ""
-      ? Number(orData.amount).toLocaleString(undefined, {
-        minimumFractionDigits: 2,
+        const amountDisplay =
+        orData.amount != null && orData.amount !== ""
+        ? Number(orData.amount).toLocaleString(undefined, {
+          minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       })
-      : "—";
+        : "—";
 
-  return (
-    <>
-      {isFinanceVariant ? (
-        <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 mb-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="flex items-start gap-3 min-w-0">
-              <div className="bg-teal-100 p-2 rounded-lg shrink-0">
-                <Receipt className="w-5 h-5 text-teal-700" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[10px] font-bold uppercase text-slate-500 tracking-wide">
-                  Official receipt recorded
-                </p>
-                <p className="text-sm font-bold text-slate-900 mt-0.5 truncate">
-                  OR {orData.or_number}
-                  <span className="text-slate-500 font-semibold">
-                    {" "}
-                    · ₱{amountDisplay}
-                    {(orData.control_number || request.reference_number) && (
-                      <>
+        return (
+        <>
+          {isFinanceVariant ? (
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 mb-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="bg-teal-100 p-2 rounded-lg shrink-0">
+                    <Receipt className="w-5 h-5 text-teal-700" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase text-slate-500 tracking-wide">
+                      Official receipt recorded
+                    </p>
+                    <p className="text-sm font-bold text-slate-900 mt-0.5 truncate">
+                      OR {orData.or_number}
+                      <span className="text-slate-500 font-semibold">
                         {" "}
-                        · BC{" "}
-                        {orData.control_number || request.reference_number}
-                      </>
-                    )}
-                  </span>
-                </p>
+                        · ₱{amountDisplay}
+                        {(orData.control_number || request.reference_number) && (
+                          <>
+                            {" "}
+                            · BC{" "}
+                            {orData.control_number || request.reference_number}
+                          </>
+                        )}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrNumberInput(orData.or_number || "");
+                      setAmountInput(
+                        orData.amount != null && orData.amount !== ""
+                          ? String(orData.amount)
+                          : "100",
+                      );
+                      setBcControlInput(
+                        orData.control_number || request.reference_number || "",
+                      );
+                      setIsEditingOR(true);
+                    }}
+                    className="px-3 py-1.5 bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-100 transition-colors flex items-center gap-1.5 text-xs font-bold"
+                  >
+                    <Edit className="w-3.5 h-3.5" />
+                    Edit
+                  </button>
+                </div>
               </div>
             </div>
-            <div className="flex flex-wrap gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setOrNumberInput(orData.or_number || "");
-                  setAmountInput(
-                    orData.amount != null && orData.amount !== ""
-                      ? String(orData.amount)
-                      : "100",
-                  );
-                  setBcControlInput(
-                    orData.control_number || request.reference_number || "",
-                  );
-                  setIsEditingOR(true);
-                }}
-                className="px-3 py-1.5 bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-100 transition-colors flex items-center gap-1.5 text-xs font-bold"
-              >
-                <Edit className="w-3.5 h-3.5" />
-                Edit
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="bg-blue-50 border border-blue-200 rounded-xl p-6 mb-6">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-3">
-              <div className="bg-blue-100 p-2 rounded-lg">
-                <Receipt className="w-6 h-6 text-blue-600" />
+          ) : (
+            <div className="bg-blue-50 border border-blue-200 rounded-xl p-6 mb-6">
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-3">
+                  <div className="bg-blue-100 p-2 rounded-lg">
+                    <Receipt className="w-6 h-6 text-blue-600" />
+                  </div>
+                  <div>
+                    <h4 className="text-lg font-bold text-blue-900">
+                      Official Receipt
+                    </h4>
+                    <p className="text-blue-700 text-sm">
+                      Linked to this business permit request
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrNumberInput(orData.or_number || "");
+                      setAmountInput(
+                        orData.amount != null && orData.amount !== ""
+                          ? String(orData.amount)
+                          : "",
+                      );
+                      setBcControlInput(
+                        orData.control_number || request.reference_number || "",
+                      );
+                      setIsEditingOR(true);
+                    }}
+                    className="px-4 py-2 bg-white border border-blue-200 text-blue-700 rounded-lg hover:bg-blue-100 transition-colors flex items-center gap-2 text-sm font-medium"
+                  >
+                    <Edit className="w-4 h-4" />
+                    Edit OR
+                  </button>
+                </div>
               </div>
-              <div>
-                <h4 className="text-lg font-bold text-blue-900">
-                  Official Receipt
-                </h4>
-                <p className="text-blue-700 text-sm">
-                  Linked to this business permit request
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setOrNumberInput(orData.or_number || "");
-                  setAmountInput(
-                    orData.amount != null && orData.amount !== ""
-                      ? String(orData.amount)
-                      : "",
-                  );
-                  setBcControlInput(
-                    orData.control_number || request.reference_number || "",
-                  );
-                  setIsEditingOR(true);
-                }}
-                className="px-4 py-2 bg-white border border-blue-200 text-blue-700 rounded-lg hover:bg-blue-100 transition-colors flex items-center gap-2 text-sm font-medium"
-              >
-                <Edit className="w-4 h-4" />
-                Edit OR
-              </button>
-            </div>
-          </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 bg-white rounded-lg p-4 border border-blue-100">
-            <div>
-              <p className="text-xs text-gray-500 uppercase font-bold mb-1">
-                OR Number
-              </p>
-              <p className="font-bold text-gray-900">{orData.or_number}</p>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 bg-white rounded-lg p-4 border border-blue-100">
+                <div>
+                  <p className="text-xs text-gray-500 uppercase font-bold mb-1">
+                    OR Number
+                  </p>
+                  <p className="font-bold text-gray-900">{orData.or_number}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500 uppercase font-bold mb-1">
+                    Amount (₱)
+                  </p>
+                  <p className="font-bold text-gray-900">{amountDisplay}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500 uppercase font-bold mb-1">
+                    BC Control No.
+                  </p>
+                  <p className="font-bold text-gray-900 font-mono text-sm">
+                    {orData.control_number || request.reference_number || "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500 uppercase font-bold mb-1">
+                    Date Assigned
+                  </p>
+                  <p className="font-bold text-gray-900">
+                    {new Date(orData.created_at).toLocaleDateString()}
+                  </p>
+                </div>
+                <div className="col-span-2">
+                  <p className="text-xs text-gray-500 uppercase font-bold mb-1">
+                    Payor Name
+                  </p>
+                  <p className="font-bold text-gray-900">
+                    {orData.payer_name || orData.payor_name}
+                  </p>
+                </div>
+                <div className="col-span-2">
+                  <p className="text-xs text-gray-500 uppercase font-bold mb-1">
+                    Business Name
+                  </p>
+                  <p className="font-bold text-gray-900">
+                    {orData.business_name || "N/A"}
+                  </p>
+                </div>
+              </div>
             </div>
-            <div>
-              <p className="text-xs text-gray-500 uppercase font-bold mb-1">
-                Amount (₱)
-              </p>
-              <p className="font-bold text-gray-900">{amountDisplay}</p>
-            </div>
-            <div>
-              <p className="text-xs text-gray-500 uppercase font-bold mb-1">
-                BC Control No.
-              </p>
-              <p className="font-bold text-gray-900 font-mono text-sm">
-                {orData.control_number || request.reference_number || "—"}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-gray-500 uppercase font-bold mb-1">
-                Date Assigned
-              </p>
-              <p className="font-bold text-gray-900">
-                {new Date(orData.created_at).toLocaleDateString()}
-              </p>
-            </div>
-            <div className="col-span-2">
-              <p className="text-xs text-gray-500 uppercase font-bold mb-1">
-                Payor Name
-              </p>
-              <p className="font-bold text-gray-900">
-                {orData.payer_name || orData.payor_name}
-              </p>
-            </div>
-            <div className="col-span-2">
-              <p className="text-xs text-gray-500 uppercase font-bold mb-1">
-                Business Name
-              </p>
-              <p className="font-bold text-gray-900">
-                {orData.business_name || "N/A"}
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
-  );
+          )}
+        </>
+        );
 }
 
 

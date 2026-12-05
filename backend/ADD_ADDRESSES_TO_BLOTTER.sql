@@ -5,3 +5,4 @@ ALTER TABLE blotter_reports
 
 COMMENT ON COLUMN blotter_reports.complainant_address IS 'Tirahan ng Nagsusumbong (Complainant Address)';
 COMMENT ON COLUMN blotter_reports.respondent_address IS 'Tirahan ng Ipinagsusumbong (Respondent Address)';
+
