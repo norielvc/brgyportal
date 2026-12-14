@@ -1254,7 +1254,7 @@ export default function Residents() {
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
           <input
             type="text"
-            placeholder="Search residents..."
+            placeholder="Search residents by name, purok, or resident ID..."
             className="w-full pl-8 pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-md focus:bg-white focus:border-[#03254c] focus:ring-1 focus:ring-[#03254c]/10 outline-none transition-all text-xs text-gray-900 placeholder:text-gray-400"
             onChange={(e) => handleSearch(e.target.value)}
           />

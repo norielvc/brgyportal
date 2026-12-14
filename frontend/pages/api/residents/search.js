@@ -46,7 +46,20 @@ export default async function handler(req, res) {
   const limit = parseInt(req.query.limit, 10) || 20;
   const offset = (page - 1) * limit;
 
-  const tokens = parseSearchTokens(searchParam);
+  const rawTrimmed = String(searchParam || "").trim();
+  const isUuidQuery =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      rawTrimmed,
+    );
+  const normalizedSearch =
+    /^(?:#\s*|sr[\s-]*)\d+$/i.test(rawTrimmed)
+      ? rawTrimmed.replace(/^(?:#\s*|sr[\s-]*)/i, "").trim()
+      : rawTrimmed;
+  const isNumericIdQuery = /^\d+$/.test(normalizedSearch);
+  const unpaddedNumeric = isNumericIdQuery
+    ? String(parseInt(normalizedSearch, 10))
+    : "";
+  const tokens = parseSearchTokens(normalizedSearch);
 
   try {
     let query = supabase
@@ -54,10 +67,24 @@ export default async function handler(req, res) {
       .select(RESIDENT_SEARCH_SELECT, { count: "exact" })
       .eq("tenant_id", tenantId);
 
-    if (tokens.length > 0) {
+    if (isUuidQuery) {
+      query = query.eq("id", rawTrimmed);
+    } else if (isNumericIdQuery && unpaddedNumeric && unpaddedNumeric !== normalizedSearch) {
+      const padded5 = normalizedSearch.padStart(5, "0");
+      query = query.or(
+        [
+          `census_resident_number.ilike.%${normalizedSearch}%`,
+          `census_resident_number.ilike.%${unpaddedNumeric}%`,
+          `census_resident_number.ilike.%${padded5}%`,
+          `ec_card_number.ilike.%${normalizedSearch}%`,
+          `full_name.ilike.%${normalizedSearch}%`,
+          `purok.ilike.%${normalizedSearch}%`,
+        ].join(","),
+      );
+    } else if (tokens.length > 0) {
       query = applyMultiTokenSearch(
         query,
-        searchParam,
+        normalizedSearch,
         RESIDENT_NAME_SEARCH_FIELDS,
       );
     }

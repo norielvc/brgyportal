@@ -31,6 +31,8 @@ export const RESIDENT_NAME_SEARCH_FIELDS = [
   "last_name",
   "middle_name",
   "purok",
+  "census_resident_number",
+  "ec_card_number",
 ];
 
 export const BARANGAY_ID_SEARCH_FIELDS = [
