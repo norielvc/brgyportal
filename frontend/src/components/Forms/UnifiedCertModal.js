@@ -998,6 +998,24 @@ export default function UnifiedCertModal({
                     setCurrentStep(2);
                     return;
                   }
+                  if (
+                    certType === "barangay_guardianship" &&
+                    (!String(extraFormData.wardName || "").trim() ||
+                      !String(extraFormData.guardianRelationship || "").trim())
+                  ) {
+                    const e = {};
+                    if (!String(extraFormData.wardName || "").trim()) e.wardName = true;
+                    if (!String(extraFormData.guardianRelationship || "").trim()) e.guardianRelationship = true;
+                    setErrors(e);
+                    setNotification({
+                      type: 'error',
+                      title: lang === 'en' ? 'Incomplete Guardianship Details' : 'Kulang ang Detalye',
+                      message: lang === 'en'
+                        ? 'Please select the person under guardianship and their relationship.'
+                        : 'Pakipili muna ang taong nasa ilalim ng pangangalaga at ang relasyon sa tagapangalaga.',
+                    });
+                    return;
+                  }
                   setShowConfirmation(true);
                 }} className={certModalFooterPrimaryClass} style={{ backgroundColor: accentColor }}>
                   <Send className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" /> <span className="truncate">{t.reviewSubmit}</span>

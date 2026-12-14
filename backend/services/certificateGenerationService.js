@@ -1879,7 +1879,7 @@ class CertificateGenerationService {
         const details = typeof request.details === 'string' ? JSON.parse(request.details) : (request.details || {});
 
         const hasWardDetails = Boolean(
-            details.wardName || details.guardianshipRole === 'guardian_requestor'
+            String(details.wardName || '').trim()
         );
         const guardianDisplayName = hasWardDetails
             ? (details.guardianName || details.guardian_name || request.guardian_name || request.full_name || '')

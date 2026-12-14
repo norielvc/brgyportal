@@ -10618,10 +10618,7 @@ function ClearancePreviewForRequests({
 
   const isGuardianshipWithWard =
     isGuardianshipCertificate(request) &&
-    Boolean(
-      additionalDetails.wardName ||
-        additionalDetails.guardianshipRole === "guardian_requestor",
-    );
+    Boolean(String(additionalDetails.wardName || "").trim());
   const wardResolvedDob =
     additionalDetails.wardDateOfBirth || resolvedApplicantDob;
 
