@@ -1878,18 +1878,31 @@ class CertificateGenerationService {
         const bodyStyle = styles.bodyStyle || {};
         const details = typeof request.details === 'string' ? JSON.parse(request.details) : (request.details || {});
 
+        const hasWardDetails = Boolean(
+            details.wardName || details.guardianshipRole === 'guardian_requestor'
+        );
+        const guardianDisplayName = hasWardDetails
+            ? (details.guardianName || details.guardian_name || request.guardian_name || request.full_name || '')
+            : (details.guardianName || details.guardian_name || request.guardian_name || '');
+        const wardDisplayName = hasWardDetails ? (details.wardName || '') : (request.full_name || '');
+        const wardDisplayAddress = hasWardDetails ? (details.wardAddress || request.address || '') : (request.address || '');
+        const wardDisplayAge = hasWardDetails ? (details.wardAge || request.age || '-') : (request.age || '-');
+        const wardDisplaySex = hasWardDetails ? (details.wardSex || request.sex || '') : (request.sex || '');
+        const wardDisplayCivilStatus = hasWardDetails ? (details.wardCivilStatus || request.civil_status || '') : (request.civil_status || '');
+        const wardDisplayDob = hasWardDetails ? (details.wardDateOfBirth || request.date_of_birth) : request.date_of_birth;
+
         const bodyHtml = `
             <div style="font-size: ${bodyStyle.textSize || 14}px; line-height: 1.6;">
                 <p><strong>TO WHOM IT MAY CONCERN:</strong></p>
-                <p style="margin: 20px 0;">This is to certify that below person is under the guardianship of <strong>${(details.guardianName || '').toUpperCase()}</strong>, both bona fide residents of this barangay:</p>
+                <p style="margin: 20px 0;">This is to certify that below person is under the guardianship of <strong>${guardianDisplayName.toUpperCase()}</strong>, both bona fide residents of this barangay:</p>
                 <div class="details-grid">
-                    <span class="detail-label">Name</span><span>:</span><span class="detail-value" style="font-size: 1.2em;">${(request.full_name || '').toUpperCase()}</span>
-                    <span class="detail-label">Residential Address</span><span>:</span><span class="detail-value">${cleanResidentialAddress(request.address).toUpperCase()}</span>
-                    <span class="detail-label">Age</span><span>:</span><span class="detail-value">${request.age || '-'}</span>
-                    <span class="detail-label">Sex</span><span>:</span><span class="detail-value">${formatSexFull(request.sex)}</span>
-                    <span class="detail-label">Civil Status</span><span>:</span><span class="detail-value">${formatCivilStatusFull(request.civil_status)}</span>
-                    <span class="detail-label">Date of Birth</span><span>:</span><span class="detail-value">${request.date_of_birth ? new Date(request.date_of_birth).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }).toUpperCase() : '-'}</span>
-                    <span class="detail-label">Guardian's Relationship</span><span>:</span><span class="detail-value">${(details.guardianRelationship || '').toUpperCase()}</span>
+                    <span class="detail-label">Name</span><span>:</span><span class="detail-value" style="font-size: 1.2em;">${wardDisplayName.toUpperCase()}</span>
+                    <span class="detail-label">Residential Address</span><span>:</span><span class="detail-value">${cleanResidentialAddress(wardDisplayAddress).toUpperCase()}</span>
+                    <span class="detail-label">Age</span><span>:</span><span class="detail-value">${wardDisplayAge}</span>
+                    <span class="detail-label">Sex</span><span>:</span><span class="detail-value">${formatSexFull(wardDisplaySex)}</span>
+                    <span class="detail-label">Civil Status</span><span>:</span><span class="detail-value">${formatCivilStatusFull(wardDisplayCivilStatus)}</span>
+                    <span class="detail-label">Date of Birth</span><span>:</span><span class="detail-value">${wardDisplayDob ? new Date(wardDisplayDob).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }).toUpperCase() : '-'}</span>
+                    <span class="detail-label">Guardian's Relationship</span><span>:</span><span class="detail-value">${(details.guardianRelationship || details.guardian_relationship || request.guardian_relationship || '').toUpperCase()}</span>
                 </div>
                 <p style="margin: 40px 0;">Issued this <strong>${currentDate}</strong> at ${config.headerInfo.barangayName}, ${config.headerInfo.municipality}, ${config.headerInfo.province} upon the request of above mentioned persons for any legal purposes it may serve.</p>
                 <div class="signature-section" style="margin-top: 55px; margin-bottom: -25px;">

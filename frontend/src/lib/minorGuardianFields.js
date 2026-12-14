@@ -27,7 +27,18 @@ export function labelForGuardianRelationshipToApplicant(stored, lang) {
     if (parent) return lang === "en" ? parent.en : parent.tl;
   }
   const opt = GUARDIAN_RELATIONSHIP_TO_APPLICANT_OPTIONS.find((o) => o.value === v);
-  if (!opt) return stored || "";
+  if (!opt) {
+    const extraLabels = {
+      CHILD: { en: "Child", tl: "Anak" },
+      GRANDCHILD: { en: "Grandchild", tl: "Apo" },
+      "NEPHEW/NIECE": { en: "Nephew / Niece", tl: "Pamangkin" },
+      SPOUSE: { en: "Spouse", tl: "Asawa" },
+      WARD: { en: "Ward", tl: "Ward / Nasa Pangangalaga" },
+    };
+    const extra = extraLabels[v];
+    if (extra) return lang === "en" ? extra.en : extra.tl;
+    return stored || "";
+  }
   return lang === "en" ? opt.en : opt.tl;
 }
 

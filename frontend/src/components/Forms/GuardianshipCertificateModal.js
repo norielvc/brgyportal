@@ -1,41 +1,65 @@
 import React, { useState } from 'react';
 import UnifiedCertModal from './UnifiedCertModal';
 import ResidentSearchModal from '../Modals/ResidentSearchModal';
+import { generateFullAddress, formatResidentPurokForPortal } from '@/lib/addressHelper';
 import { Search, CheckCircle, ChevronRight } from 'lucide-react';
 
 export default function GuardianshipCertificateModal({ isOpen, onClose, isDemo = false, tenantConfig = {} }) {
-  const [guardianResident, setGuardianResident] = useState(null);
+  const [wardResident, setWardResident] = useState(null);
   const [guardianRelationship, setGuardianRelationship] = useState('');
-  const [showGuardianSearch, setShowGuardianSearch] = useState(false);
+  const [showWardSearch, setShowWardSearch] = useState(false);
 
   const accentColor = tenantConfig.primaryColor || '#059669';
 
-  const handleGuardianSelect = (resident) => {
-    setGuardianResident(resident);
-    setShowGuardianSearch(false);
+  const handleWardSelect = (resident) => {
+    setWardResident(resident);
+    setShowWardSearch(false);
   };
 
-  const handleGuardianClear = () => {
-    setGuardianResident(null);
+  const handleWardClear = () => {
+    setWardResident(null);
+  };
+
+  const getStep1Copy = (lang) => {
+    const isTl = lang !== 'en';
+    return isTl
+      ? {
+          heading: 'Tagapangalaga (Humihiling / Requestor)',
+          help: 'Hanapin at piliin ang pangalan ng Tagapangalaga (Guardian) na lehitimong residente sa direktoryo ng census.',
+          searchLabel: 'Maghanap ng Tagapangalaga sa Census',
+          searchSub: 'I-click upang hanapin ang rekord ng tagapangalaga',
+          verifiedLabel: 'Beripikadong Tagapangalaga (Requestor)',
+        }
+      : {
+          heading: 'Guardian (Requestor)',
+          help: 'Search and select the Guardian (Tagapangalaga) from the official barangay census directory.',
+          searchLabel: 'Search Guardian in Census',
+          searchSub: 'Click to search guardian record',
+          verifiedLabel: 'Verified Guardian (Requestor)',
+        };
   };
 
   const extraStep3 = (lang, t) => {
     const isTl = lang !== 'en';
     const relOptions = isTl
       ? [
-          { value: 'PARENT', label: 'MAGULANG' },
-          { value: 'GRANDPARENT', label: 'LOLO / LOLA' },
+          { value: 'CHILD', label: 'ANAK' },
+          { value: 'GRANDCHILD', label: 'APO' },
+          { value: 'NEPHEW/NIECE', label: 'PAMANGKIN' },
           { value: 'SIBLING', label: 'KAPATID' },
-          { value: 'AUNT/UNCLE', label: 'TIYO / TIYA' },
-          { value: 'LEGAL GUARDIAN', label: 'LEGAL NA TAGAPANGALAGA' },
+          { value: 'PARENT', label: 'MAGULANG' },
+          { value: 'SPOUSE', label: 'ASAWA' },
+          { value: 'WARD', label: 'WARD / NASA PANGANGALAGA' },
           { value: 'OTHER RELATIVE', label: 'IBANG KAMAG-ANAK' },
         ]
       : [
-          { value: 'PARENT', label: 'PARENT' },
-          { value: 'GRANDPARENT', label: 'GRANDPARENT' },
+          { value: 'CHILD', label: 'CHILD' },
+          { value: 'GRANDCHILD', label: 'GRANDCHILD' },
+          { value: 'NEPHEW/NIECE', label: 'NEPHEW / NIECE' },
           { value: 'SIBLING', label: 'SIBLING' },
-          { value: 'AUNT/UNCLE', label: 'AUNT / UNCLE' },
-          { value: 'LEGAL GUARDIAN', label: 'LEGAL GUARDIAN' },
+          { value: 'PARENT', label: 'PARENT' },
+          { value: 'SPOUSE', label: 'SPOUSE' },
+          { value: 'WARD', label: 'WARD / DEPENDENT' },
           { value: 'OTHER RELATIVE', label: 'OTHER RELATIVE' },
         ];
 
@@ -43,30 +67,35 @@ export default function GuardianshipCertificateModal({ isOpen, onClose, isDemo =
       <div className="space-y-5">
         <div>
           <h3 className="text-base font-bold text-gray-900 mb-1">
-            {t.guardianHeading}
+            {isTl
+              ? 'Menor / Taong Nasa Ilalim ng Pangangalaga'
+              : 'Person Under Guardianship (Ward / Minor)'}
           </h3>
           <p className="text-sm text-gray-500 leading-relaxed">
-            {t.guardianHelp}
+            {isTl
+              ? 'Piliin mula sa census ang menor de edad o taong nasa ilalim ng pangangalaga ng tagapangalaga.'
+              : 'Select from the census directory the minor or person under the guardian’s care.'}
           </p>
         </div>
 
         <div>
           <label className="block text-sm font-semibold text-gray-800 mb-1.5">
-            {t.guardianHeading} <span className="text-red-600">*</span>
+            {isTl ? 'Pangalan ng Menor / Inuugnay' : 'Ward / Minor Name'}{' '}
+            <span className="text-red-600">*</span>
           </label>
 
-          {guardianResident ? (
+          {wardResident ? (
             <div className="border border-gray-200 rounded-xl overflow-hidden">
               <div className="px-4 py-2 flex items-center justify-between" style={{ backgroundColor: `${accentColor}12` }}>
                 <div className="flex items-center gap-2">
                   <CheckCircle className="w-4 h-4 shrink-0" style={{ color: accentColor }} />
                   <p className="text-[11px] font-bold uppercase tracking-[0.12em]" style={{ color: accentColor }}>
-                    {t.guardianVerified}
+                    {isTl ? 'Beripikadong Rekord ng Menor' : 'Verified Ward Record'}
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={handleGuardianClear}
+                  onClick={handleWardClear}
                   className="text-xs text-red-600 hover:text-red-700 font-semibold"
                 >
                   {isTl ? 'Baguhin' : 'Change'}
@@ -75,24 +104,26 @@ export default function GuardianshipCertificateModal({ isOpen, onClose, isDemo =
               <div className="p-4 bg-white space-y-3">
                 <div>
                   <p className="text-base font-bold text-gray-900 uppercase leading-tight">
-                    {guardianResident.full_name}
+                    {wardResident.full_name}
                   </p>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    {t.guardianRecordNo} #{guardianResident.id?.slice(0, 8)}...
+                    {t.guardianRecordNo} #{wardResident.id?.slice(0, 8)}...
                   </p>
                 </div>
                 <div className="grid grid-cols-2 gap-3 pt-3 border-t border-gray-100">
                   <div>
                     <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-[0.12em] mb-0.5">{t.guardianAge}</p>
-                    <p className="text-sm font-semibold text-gray-800">{guardianResident.age || "—"}</p>
+                    <p className="text-sm font-semibold text-gray-800">{wardResident.age || "—"}</p>
                   </div>
                   <div>
                     <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-[0.12em] mb-0.5">{t.guardianSex}</p>
-                    <p className="text-sm font-semibold text-gray-800 uppercase">{guardianResident.gender || guardianResident.sex || "—"}</p>
+                    <p className="text-sm font-semibold text-gray-800 uppercase">{wardResident.gender || wardResident.sex || "—"}</p>
                   </div>
                   <div className="col-span-2">
-                    <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-[0.12em] mb-0.5">{t.guardianAddress}</p>
-                    <p className="text-sm font-medium text-gray-700">{guardianResident.residential_address || "—"}</p>
+                    <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-[0.12em] mb-0.5">Purok</p>
+                    <p className="text-sm font-medium text-gray-700">
+                      {formatResidentPurokForPortal(wardResident) || wardResident.purok || "—"}
+                    </p>
                   </div>
                 </div>
               </div>
@@ -100,7 +131,7 @@ export default function GuardianshipCertificateModal({ isOpen, onClose, isDemo =
           ) : (
             <button
               type="button"
-              onClick={() => setShowGuardianSearch(true)}
+              onClick={() => setShowWardSearch(true)}
               className="w-full flex items-center gap-3.5 p-4 bg-white border-2 border-dashed border-gray-300 rounded-xl text-left transition-colors hover:bg-gray-50"
               onMouseEnter={e => { e.currentTarget.style.borderColor = accentColor; }}
               onMouseLeave={e => { e.currentTarget.style.borderColor = ''; }}
@@ -110,10 +141,12 @@ export default function GuardianshipCertificateModal({ isOpen, onClose, isDemo =
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-bold text-gray-900">
-                  {t.guardianSearch}
+                  {isTl ? 'Maghanap ng Menor / Inuugnay sa Census' : 'Search Ward / Minor in Census'}
                 </p>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  {t.guardianSearchSub}
+                  {isTl
+                    ? 'I-click upang hanapin ang taong nasa ilalim ng pangangalaga'
+                    : 'Click to search the person under guardianship'}
                 </p>
               </div>
               <ChevronRight className="w-5 h-5 text-gray-400 shrink-0" />
@@ -123,7 +156,8 @@ export default function GuardianshipCertificateModal({ isOpen, onClose, isDemo =
 
         <div>
           <label className="block text-sm font-semibold text-gray-800 mb-1.5">
-            {t.guardianRelationship} <span className="text-red-600">*</span>
+            {isTl ? 'Relasyon sa Tagapangalaga' : 'Relationship to Guardian'}{' '}
+            <span className="text-red-600">*</span>
           </label>
           <select
             value={guardianRelationship}
@@ -137,11 +171,11 @@ export default function GuardianshipCertificateModal({ isOpen, onClose, isDemo =
           </select>
         </div>
 
-        {showGuardianSearch && (
+        {showWardSearch && (
           <ResidentSearchModal
-            isOpen={showGuardianSearch}
-            onClose={() => setShowGuardianSearch(false)}
-            onSelect={handleGuardianSelect}
+            isOpen={showWardSearch}
+            onClose={() => setShowWardSearch(false)}
+            onSelect={handleWardSelect}
             isDemo={isDemo}
             tenantConfig={tenantConfig}
             lang={lang || "tl"}
@@ -151,31 +185,39 @@ export default function GuardianshipCertificateModal({ isOpen, onClose, isDemo =
     );
   };
 
-  const extraFormData = guardianResident
+  const extraFormData = wardResident
     ? {
-        guardianName: guardianResident.full_name,
-        guardianResidentId: guardianResident.id,
-        guardianResidentAddress: guardianResident.residential_address || "",
-        guardianResidentAge: guardianResident.age || "",
-        guardianResidentSex: guardianResident.gender || guardianResident.sex || "",
+        guardianshipRole: "guardian_requestor",
+        wardName: wardResident.full_name || "",
+        wardResidentId: wardResident.id || null,
+        wardAddress:
+          generateFullAddress(wardResident) ||
+          wardResident.residential_address ||
+          "",
+        wardAge: wardResident.age || "",
+        wardSex: wardResident.gender || wardResident.sex || "",
+        wardCivilStatus: wardResident.civil_status || "",
+        wardDateOfBirth: wardResident.date_of_birth || "",
+        wardPlaceOfBirth: wardResident.place_of_birth || "",
         guardianRelationship,
       }
-    : { guardianName: '', guardianRelationship };
+    : { guardianshipRole: "guardian_requestor", wardName: '', guardianRelationship };
 
   return (
     <UnifiedCertModal
       isOpen={isOpen}
       onClose={() => {
-        setGuardianResident(null);
+        setWardResident(null);
         setGuardianRelationship('');
-        setShowGuardianSearch(false);
+        setShowWardSearch(false);
         onClose();
       }}
       isDemo={isDemo}
       tenantConfig={tenantConfig}
       title="Guardianship Certificate"
       certType="barangay_guardianship"
-      step3Label="Purpose of Guardianship"
+      step3Label="Ward / Minor & Relationship"
+      getStep1Copy={getStep1Copy}
       extraStep3={extraStep3}
       requirePurpose={false}
       extraFormData={extraFormData}

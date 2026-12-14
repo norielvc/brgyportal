@@ -418,12 +418,41 @@ export default async function handler(req, res) {
         // Same Person / Alias
         alias_name: formData.aliasName?.toUpperCase(),
         // Guardianship
-        guardian_name: formData.guardianName?.toUpperCase(),
+        guardian_name:
+          formData.guardianName?.toUpperCase() ||
+          (canonicalType === "barangay_guardianship" &&
+          formData.guardianshipRole === "guardian_requestor"
+            ? submittedFullName || fullNameFromParts
+            : undefined),
         guardian_relationship: formData.guardianRelationship?.toUpperCase(),
-        guardian_resident_id: formData.guardianResidentId || null,
-        guardian_resident_address: formData.guardianResidentAddress?.toUpperCase(),
+        guardian_resident_id:
+          formData.guardianResidentId ||
+          (canonicalType === "barangay_guardianship" &&
+          formData.guardianshipRole === "guardian_requestor"
+            ? formData.residentId || null
+            : null),
+        guardian_resident_address:
+          formData.guardianResidentAddress?.toUpperCase() ||
+          (canonicalType === "barangay_guardianship" &&
+          formData.guardianshipRole === "guardian_requestor"
+            ? residentFullAddress.toUpperCase()
+            : undefined),
         guardian_resident_age: formData.guardianResidentAge || null,
         guardian_resident_sex: formData.guardianResidentSex?.toUpperCase(),
+        ...(canonicalType === "barangay_guardianship" &&
+        formData.guardianshipRole === "guardian_requestor"
+          ? {
+              guardianshipRole: "guardian_requestor",
+              wardName: formData.wardName?.toUpperCase() || "",
+              wardResidentId: formData.wardResidentId || null,
+              wardAddress: formData.wardAddress?.toUpperCase() || "",
+              wardAge: formData.wardAge || "",
+              wardSex: formData.wardSex?.toUpperCase() || "",
+              wardCivilStatus: formData.wardCivilStatus?.toUpperCase() || "",
+              wardDateOfBirth: formData.wardDateOfBirth || null,
+              wardPlaceOfBirth: formData.wardPlaceOfBirth?.toUpperCase() || "",
+            }
+          : {}),
         // Cohabitation — store with all key variants for compatibility
         partner_name: formData.partnerFullName?.toUpperCase(),
         partnerFullName: formData.partnerFullName?.toUpperCase(),

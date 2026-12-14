@@ -68,32 +68,16 @@ export async function saveLibrengGamotSettings(supabase, tenantId, settings) {
     medicines: normalizeMedicineList(settings?.medicines),
   };
 
-  const { data: existing } = await supabase
-    .from("barangay_settings")
-    .select("id")
-    .eq("tenant_id", tenantId)
-    .eq("key", LIBRENG_GAMOT_SETTINGS_KEY)
-    .maybeSingle();
-
-  if (existing?.id) {
-    const { error } = await supabase
-      .from("barangay_settings")
-      .update({
-        value: normalized,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", existing.id);
-    if (error) throw error;
-  } else {
-    const { error } = await supabase.from("barangay_settings").insert([
-      {
-        tenant_id: tenantId,
-        key: LIBRENG_GAMOT_SETTINGS_KEY,
-        value: normalized,
-      },
-    ]);
-    if (error) throw error;
-  }
+  const { error } = await supabase.from("barangay_settings").upsert(
+    {
+      key: LIBRENG_GAMOT_SETTINGS_KEY,
+      tenant_id: tenantId,
+      value: normalized,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "key,tenant_id" },
+  );
+  if (error) throw error;
 
   return normalized;
 }

@@ -193,7 +193,13 @@ function buildCertificateEditFormState(request) {
     guardian_relationship:
       request?.guardian_relationship || details.guardian_relationship || "",
     alias_name:
-      request?.alias_name || details.alias_name || details.aliasName || "",
+      request?.alias_name ||
+      details.alias_name ||
+      details.aliasName ||
+      details.fullName2 ||
+      details.name_2 ||
+      details.name2 ||
+      "",
     partner_full_name:
       request?.partner_full_name ||
       details.partner_name ||
@@ -4391,6 +4397,17 @@ function RequestDetailsModal({
           }
           : {}),
       };
+    } else if (request.certificate_type === "certification_same_person") {
+      const prevDetails = parseRequestDetails(request);
+      const normalizedAlias = String(sanitized.alias_name || "")
+        .trim()
+        .toUpperCase();
+      payload.alias_name = normalizedAlias;
+      payload.details = {
+        ...prevDetails,
+        alias_name: normalizedAlias,
+        aliasName: normalizedAlias,
+      };
     } else if (request.certificate_type === "libreng_gamot") {
       const prevDetails = parseRequestDetails(request);
       const cleanedMedicines = Array.isArray(medicinesFromForm)
@@ -5204,6 +5221,22 @@ function RequestDetailsModal({
                               className="w-full px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#03254c] font-bold text-gray-900 uppercase text-xs"
                             />
                           </div>
+                          {request.certificate_type ===
+                            "certification_same_person" && (
+                            <div className="col-span-2">
+                              <p className="text-[10px] font-bold text-blue-600 uppercase tracking-wider mb-1">
+                                AKA / Second Name (Other Name)
+                              </p>
+                              <input
+                                type="text"
+                                name="alias_name"
+                                value={editFormData.alias_name || ""}
+                                onChange={handleInputChange}
+                                placeholder="Enter other / alias name"
+                                className="w-full px-2.5 py-1.5 bg-blue-50/40 border border-blue-200 rounded-lg focus:ring-2 focus:ring-blue-500 font-bold text-blue-900 uppercase text-xs"
+                              />
+                            </div>
+                          )}
                         </div>
                       ) : (
                         <div>
@@ -6412,9 +6445,15 @@ function RequestDetailsModal({
                                   className="w-full px-4 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 font-extrabold text-gray-900 uppercase text-sm select-none"
                                 >
                                   <option value="">SELECT...</option>
-                                  <option value="PARENT">PARENT</option>
-                                  <option value="GRANDPARENT">GRANDPARENT</option>
+                                  <option value="CHILD">CHILD</option>
+                                  <option value="GRANDCHILD">GRANDCHILD</option>
+                                  <option value="NEPHEW/NIECE">NEPHEW/NIECE</option>
                                   <option value="SIBLING">SIBLING</option>
+                                  <option value="PARENT">PARENT</option>
+                                  <option value="SPOUSE">SPOUSE</option>
+                                  <option value="WARD">WARD</option>
+                                  <option value="OTHER RELATIVE">OTHER RELATIVE</option>
+                                  <option value="GRANDPARENT">GRANDPARENT</option>
                                   <option value="AUNT/UNCLE">AUNT/UNCLE</option>
                                   <option value="COUSIN">COUSIN</option>
                                   <option value="STEP-PARENT">STEP-PARENT</option>
@@ -6472,6 +6511,28 @@ function RequestDetailsModal({
                                     "NOT SPECIFIED"}
                                 </p>
                               </div>
+                              {additionalDetails?.wardName && (
+                                <div className="pt-2 border-t border-gray-100">
+                                  <p className="text-[11px] text-blue-600 uppercase font-semibold tracking-wide mb-1">
+                                    Person Under Guardianship (Ward / Minor)
+                                  </p>
+                                  <p className="font-extrabold text-gray-900 uppercase text-sm">
+                                    {additionalDetails.wardName}
+                                  </p>
+                                  {(additionalDetails.wardAge || additionalDetails.wardSex) && (
+                                    <p className="text-xs text-gray-600 font-semibold mt-0.5 uppercase">
+                                      {additionalDetails.wardAge ? `Age: ${additionalDetails.wardAge}` : ""}
+                                      {additionalDetails.wardAge && additionalDetails.wardSex ? " · " : ""}
+                                      {additionalDetails.wardSex ? `Sex: ${additionalDetails.wardSex}` : ""}
+                                    </p>
+                                  )}
+                                  {additionalDetails.wardAddress && (
+                                    <p className="text-xs text-gray-500 mt-0.5 uppercase">
+                                      {additionalDetails.wardAddress}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
                             </>
                           )}
                         </div>
@@ -10555,20 +10616,46 @@ function ClearancePreviewForRequests({
     return "";
   };
 
+  const isGuardianshipWithWard =
+    isGuardianshipCertificate(request) &&
+    Boolean(
+      additionalDetails.wardName ||
+        additionalDetails.guardianshipRole === "guardian_requestor",
+    );
+  const wardResolvedDob =
+    additionalDetails.wardDateOfBirth || resolvedApplicantDob;
+
   // Map request data to formData format
   const formData = {
-    fullName: requestRow.applicant_name || requestRow.full_name || "",
-    age:
-      pickDefinedValue(
-        computeAgeFromDob(resolvedApplicantDob),
-        requestRow.age,
-        additionalDetails.age,
-        request.residents?.age,
-      ) || "",
-    sex: formatSexFull(requestRow.sex || ""),
-    civilStatus: formatCivilStatusFull(requestRow.civil_status || ""),
-    address: certificateAddress,
-    dateOfBirth: resolvedApplicantDob,
+    fullName: isGuardianshipWithWard
+      ? additionalDetails.wardName || ""
+      : requestRow.applicant_name || requestRow.full_name || "",
+    age: isGuardianshipWithWard
+      ? pickDefinedValue(
+          computeAgeFromDob(wardResolvedDob),
+          additionalDetails.wardAge,
+          requestRow.age,
+        ) || ""
+      : pickDefinedValue(
+          computeAgeFromDob(resolvedApplicantDob),
+          requestRow.age,
+          additionalDetails.age,
+          request.residents?.age,
+        ) || "",
+    sex: formatSexFull(
+      isGuardianshipWithWard
+        ? additionalDetails.wardSex || ""
+        : requestRow.sex || "",
+    ),
+    civilStatus: formatCivilStatusFull(
+      isGuardianshipWithWard
+        ? additionalDetails.wardCivilStatus || ""
+        : requestRow.civil_status || "",
+    ),
+    address: isGuardianshipWithWard
+      ? additionalDetails.wardAddress || certificateAddress
+      : certificateAddress,
+    dateOfBirth: isGuardianshipWithWard ? wardResolvedDob : resolvedApplicantDob,
     placeOfBirth:
       requestRow.place_of_birth ||
       additionalDetails.place_of_birth ||
@@ -10584,11 +10671,17 @@ function ClearancePreviewForRequests({
         ? "Yes"
         : "No",
     requestorName: request.requestor_name || "",
-    guardianName:
-      request.guardian_name ||
-      additionalDetails.guardian_name ||
-      additionalDetails.guardianName ||
-      "",
+    guardianName: isGuardianshipWithWard
+      ? request.guardian_name ||
+        additionalDetails.guardian_name ||
+        additionalDetails.guardianName ||
+        requestRow.applicant_name ||
+        requestRow.full_name ||
+        ""
+      : request.guardian_name ||
+        additionalDetails.guardian_name ||
+        additionalDetails.guardianName ||
+        "",
     guardianRelationship:
       request.guardian_relationship ||
       additionalDetails.guardian_relationship ||
@@ -10681,7 +10774,8 @@ function ClearancePreviewForRequests({
   );
   const certTypeLower = String(request.certificate_type || "").toLowerCase();
   const showGuardianOnMinorCertPreview =
-    MINOR_GUARDIAN_CERT_TYPES.includes(certTypeLower) &&
+    (MINOR_GUARDIAN_CERT_TYPES.includes(certTypeLower) ||
+      certTypeLower === "barangay_guardianship") &&
     applicantAgeYears !== null &&
     applicantAgeYears < 18 &&
     String(formData.guardianName || "").trim().length > 0;

@@ -84,6 +84,7 @@ export default function UnifiedCertModal({
   requirePurpose = true,
   step3Label = "State Your Purpose / Sabihin ang Layunin",
   extraFormData = {},
+  getStep1Copy = null,
 }) {
   const [currentStep, setCurrentStep] = useState(1);
   const [showConfirmation, setShowConfirmation] = useState(false);
@@ -360,7 +361,7 @@ export default function UnifiedCertModal({
 
   // Confirmation Modal
   if (showConfirmation) {
-    const skip = ['residentId', 'age', 'sex', 'civilStatus', 'address', 'dateOfBirth', 'placeOfBirth', 'partnerId', 'partnerAge', 'partnerSex', 'partnerDateOfBirth', 'partnerResidentialAddress', 'purok', 'subdivision', 'guardianFirstName', 'guardianMiddleName', 'guardianLastName', 'guardianSuffix'];
+    const skip = ['residentId', 'age', 'sex', 'civilStatus', 'address', 'dateOfBirth', 'placeOfBirth', 'partnerId', 'partnerAge', 'partnerSex', 'partnerDateOfBirth', 'partnerResidentialAddress', 'purok', 'subdivision', 'guardianFirstName', 'guardianMiddleName', 'guardianLastName', 'guardianSuffix', 'guardianshipRole', 'wardResidentId', 'wardAddress', 'wardAge', 'wardSex', 'wardCivilStatus', 'wardDateOfBirth', 'wardPlaceOfBirth'];
 
     const iconMap = {
       fullName: User,
@@ -400,6 +401,7 @@ export default function UnifiedCertModal({
           aliasName: 'Ikalawang Pangalan',
           guardianName: t.guardianNameLabel || 'Pangalan ng magulang / tagapag-alaga',
           guardianRelationship: t.guardianRelationshipLabel || 'Ugnayan',
+          wardName: 'Pangalan ng Inuugnay / Menor',
           partnerAge: 'Edad ng Kasama',
           partnerSex: 'Kasarian ng Kasama',
           partnerDateOfBirth: 'Kaarawan ng Kasama',
@@ -423,6 +425,7 @@ export default function UnifiedCertModal({
           aliasName: 'Second Name / Other Name',
           guardianName: t.guardianNameLabel || "Guardian's Name",
           guardianRelationship: t.guardianRelationshipLabel || 'Relationship',
+          wardName: 'Ward / Minor Name',
           partnerAge: 'Partner Age',
           partnerSex: 'Partner Sex',
           partnerDateOfBirth: 'Partner Date of Birth',
@@ -635,11 +638,13 @@ export default function UnifiedCertModal({
             <div>
 
               {/* Step 1: Resident Search */}
-              {currentStep === 1 && (
+              {currentStep === 1 && (() => {
+                const s1 = getStep1Copy ? getStep1Copy(lang || "tl", t) : {};
+                return (
                 <div className="space-y-4 animate-in fade-in duration-300">
                   <div>
-                    <h3 className="text-base font-bold text-gray-900 mb-1">{t.identityHeading}</h3>
-                    <p className="text-sm text-gray-500 leading-relaxed">{t.identityHelp}</p>
+                    <h3 className="text-base font-bold text-gray-900 mb-1">{s1.heading || t.identityHeading}</h3>
+                    <p className="text-sm text-gray-500 leading-relaxed">{s1.help || t.identityHelp}</p>
                   </div>
 
                   <button type="button" onClick={() => setIsResidentModalOpen(true)}
@@ -650,8 +655,8 @@ export default function UnifiedCertModal({
                       <Search className="w-5 h-5" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-bold text-gray-900">{t.searchDirectory}</p>
-                      <p className="text-xs text-gray-500 mt-0.5">{t.searchDirectorySub}</p>
+                      <p className="text-sm font-bold text-gray-900">{s1.searchLabel || t.searchDirectory}</p>
+                      <p className="text-xs text-gray-500 mt-0.5">{s1.searchSub || t.searchDirectorySub}</p>
                     </div>
                     <ChevronRight className="w-5 h-5 text-gray-400 ml-auto shrink-0" />
                   </button>
@@ -667,7 +672,7 @@ export default function UnifiedCertModal({
                     <div className="border border-gray-200 rounded-xl overflow-hidden animate-in fade-in duration-300">
                       <div className="px-5 py-2.5 flex items-center gap-2" style={{ backgroundColor: `${accentColor}12` }}>
                         <CheckCircle className="w-4 h-4 shrink-0" style={{ color: accentColor }} />
-                        <p className="text-[11px] font-bold uppercase tracking-[0.12em]" style={{ color: accentColor }}>{t.verifiedApplicant}</p>
+                        <p className="text-[11px] font-bold uppercase tracking-[0.12em]" style={{ color: accentColor }}>{s1.verifiedLabel || t.verifiedApplicant}</p>
                       </div>
                       <div className="p-5 bg-white">
                         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -689,7 +694,8 @@ export default function UnifiedCertModal({
 
                   {extraStep1}
                 </div>
-              )}
+                );
+              })()}
 
               {/* Step 2: Contact */}
               {currentStep === 2 && (
